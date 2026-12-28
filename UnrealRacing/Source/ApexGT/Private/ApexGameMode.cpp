@@ -378,6 +378,7 @@ void AApexGameMode::DescribeRow(int32 Index, FString& Label, FString& Value) con
 void AApexGameMode::OpenGarage(bool bOpen)
 {
 	Row = bOpen ? 0 : int32(RowGarage);
+	Cars[0]->LeaveSeat();
 	Screen = bOpen ? EScreen::Garage : EScreen::Menu;
 	if (!bOpen)
 	{
@@ -398,6 +399,7 @@ void AApexGameMode::OpenGarage(bool bOpen)
 
 void AApexGameMode::GarageInput(const APlayerController* PC)
 {
+	if (Pressed(PC, {EKeys::C, EKeys::Gamepad_FaceButton_Left})) Cars[0]->ToggleInside();
 	if (Pressed(PC, {EKeys::Up, EKeys::W, EKeys::Gamepad_DPad_Up})) Row = Cycle(Row, -1, GarageRows);
 	if (Pressed(PC, {EKeys::Down, EKeys::S, EKeys::Gamepad_DPad_Down})) Row = Cycle(Row, 1, GarageRows);
 	const bool bConfirm = Pressed(PC, {EKeys::Enter, EKeys::SpaceBar, EKeys::Gamepad_FaceButton_Bottom});

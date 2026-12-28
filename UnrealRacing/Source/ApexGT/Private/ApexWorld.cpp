@@ -402,6 +402,7 @@ TArray<FString> UApexBakeLibrary::BakeShared()
 	for (int32 C = 0; C < apex::kCarModels; ++C)
 	{
 		Part(EPart::Body, C, 0);
+		Part(EPart::Steering, C, 0);
 		for (int32 V = 1; V < apex::CarLook::choices(apex::CarLook::Wing); ++V) Part(EPart::Wing, C, V);
 		for (int32 V = 1; V < apex::CarLook::choices(apex::CarLook::Kit); ++V) Part(EPart::Kit, C, V);
 	}

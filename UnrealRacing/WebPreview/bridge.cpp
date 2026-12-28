@@ -40,11 +40,18 @@ EMSCRIPTEN_KEEPALIVE int buyPart(int p) { return garage.buy(p); }
 EMSCRIPTEN_KEEPALIVE void setPart(int p, int l) { garage.level[p] = l < 0 ? 0 : l > 3 ? 3 : l; }
 EMSCRIPTEN_KEEPALIVE int getCash() { return garage.cash; }
 EMSCRIPTEN_KEEPALIVE void setCash(int c) { garage.cash = c; }
-/** One car part: 0 body(model), 1 wing(model, kind), 2 kit(model, kind), 3 wheel(style, left), 4 caliper(-, left), 5 garage. */
+/** Car layout: 0 wheelbase, 1 front axle, 2 rear axle, 3-5 steering wheel hub, 6 its rake, 7-9 driver's eye (x, up, right), 10 trim and 11 dial colour, 12 nose, 13 tail. */
+EMSCRIPTEN_KEEPALIVE double carFit(int i, int k)
+{
+	const VehicleParams p = chassis(i); const Vec3 h = CarMesh::hub(i, p.cgHeight), e = CarMesh::eye(i, p.cgHeight); const CarModel& m = carModel(i);
+	const double v[] = {p.wheelbase, p.cgToFront(), -p.cgToRear(), h.x, h.z, h.y, Cabin::kRake, e.x, e.z, e.y, double(m.trim), double(m.dial), CarMesh::shape(i).nose, CarMesh::shape(i).tail};
+	return v[k];
+}
+/** One car part: 0 body(model), 1 wing(model, kind), 2 kit(model, kind), 3 wheel(style, left), 4 caliper(-, left), 5 garage, 6 steering wheel(model). */
 EMSCRIPTEN_KEEPALIVE int buildPart(int what, int a, int b)
 {
 	const VehicleParams p; meshes.clear();
-	meshes.push_back(what == 0 ? CarMesh::body(p, a) : what == 1 ? CarMesh::wing(p, a, b) : what == 2 ? CarMesh::kit(p, a, b) : what == 3 ? CarMesh::wheel(p, b != 0, a) : what == 4 ? CarMesh::caliper(b != 0) : Showroom::room());
+	meshes.push_back(what == 0 ? CarMesh::body(p, a) : what == 1 ? CarMesh::wing(p, a, b) : what == 2 ? CarMesh::kit(p, a, b) : what == 3 ? CarMesh::wheel(p, b != 0, a) : what == 4 ? CarMesh::caliper(b != 0) : what == 6 ? CarMesh::steering(a) : Showroom::room());
 	return 1;
 }
 /** The circuit. Returns the number of chunks. */

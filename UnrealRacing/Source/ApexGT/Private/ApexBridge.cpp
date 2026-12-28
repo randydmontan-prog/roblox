@@ -79,6 +79,8 @@ namespace
 		{TEXT("M_Paint"), TEXT("E0341F"), 0.28f, 0.45f, nullptr, 0},       // Hood
 		{TEXT("M_Paint"), TEXT("E0341F"), 0.28f, 0.45f, nullptr, 0},       // Stripe
 		{TEXT("M_Paint"), TEXT("E0341F"), 0.28f, 0.45f, nullptr, 0},       // Sash
+		{TEXT("M_Surface"), TEXT("4A4D55"), 0.70f, 0.00f, nullptr, 0},     // Trim
+		{TEXT("M_Surface"), TEXT("202428"), 0.40f, 0.00f, TEXT("DCEBFF"), 6},  // Dial
 	};
 	static_assert(UE_ARRAY_COUNT(Looks) == apex::kMatCount, "Every apex::Mat needs a look");
 

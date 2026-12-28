@@ -101,7 +101,7 @@ void AApexHUD::DrawMenu(const AApexGameMode& Game)
 		if (Colour >= 0) DrawRect(FLinearColor::FromSRGBColor(FColor(uint8(Colour >> 16), uint8(Colour >> 8), uint8(Colour))), 330 * Scale, (Y + 4) * Scale, 54 * Scale, 24 * Scale);
 		Y += 42;
 	}
-	Text(TEXT("Arrows or D-pad to choose, Enter or A to confirm"), 70, 1022, 20, Dim);
+	Text(bGarage ? TEXT("Arrows or D-pad to choose, Enter or A to buy, C or X to sit inside") : TEXT("Arrows or D-pad to choose, Enter or A to confirm"), 70, 1022, 20, Dim);
 }
 
 void AApexHUD::DrawMinimap(const AApexGameMode& Game)

@@ -21,7 +21,7 @@ struct FApexCarMeshes
 {
 	GENERATED_BODY()
 
-	enum class EPart : uint8 { Body, Wing, Kit, Wheel, Caliper };
+	enum class EPart : uint8 { Body, Wing, Kit, Wheel, Caliper, Steering };
 
 	/** Kind and variant follow apex::CarLook; wheels and calipers use Variant 0 right, 1 left. Null for "none". */
 	UStaticMesh* Get(UObject* Outer, EPart Part, int32 Kind, int32 Variant, TArray<apex::Mat>& OutKinds);
@@ -55,7 +55,10 @@ public:
 	/** Holds a car still for menus and pause; resumes from the simulated state. */
 	void SetFrozen(bool bFrozen, const apex::CarSlot& Slot);
 	/** Slow orbit around the car, for the menu. */
-	void SetShowroom(bool bOn) { bShowroom = bOn; }
+	void SetShowroom(bool bOn) { bShowroom = bOn; bInside = bInside && bOn; }
+	/** Garage: step into the driver's seat, or back out. */
+	void ToggleInside() { bInside = !bInside; }
+	void LeaveSeat() { bInside = false; }
 
 	void ReadPhysics(apex::CarSlot& Slot) const;
 	void Teleport(const apex::CarSlot& Slot);
@@ -63,7 +66,8 @@ public:
 	void Drive(apex::CarSlot& Slot, float DeltaSeconds);
 	void UpdateVisuals(const apex::CarSlot& Slot, float DeltaSeconds, float Volume);
 
-	void NextCamera() { CameraMode = (CameraMode + 1) % 4; }
+	/** Chase, far chase, driver's eyes, bonnet, bumper. */
+	void NextCamera() { CameraMode = (CameraMode + 1) % 5; }
 	float ConsumeImpact() { const float V = PendingImpact; PendingImpact = 0.f; return V; }
 
 	virtual void Tick(float DeltaSeconds) override;
@@ -81,6 +85,7 @@ private:
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> KitMesh;
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Wheels;
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Calipers;
+	UPROPERTY() TObjectPtr<UStaticMeshComponent> Helm; // steering wheel
 	UPROPERTY() TObjectPtr<UPointLightComponent> GlowLight;
 	UPROPERTY() TObjectPtr<UCameraComponent> Camera;
 	UPROPERTY() TObjectPtr<USpotLightComponent> HeadLight;
@@ -97,7 +102,13 @@ private:
 	float DriftAngle = 0.f;
 	float MassKg = 1365.f;
 	float WheelOut = 0.f; // extra track of the wide kit, metres
+	apex::Vec3 Eye;                           // driver's, in the body
+	double AxleX[2] = {1.44, -1.21};          // front and rear, from the model on show
+	double NoseX = 2.34, TailX = -2.26;
+	double HelmTurn = 0.0;
+	FVector HelmAt = FVector::ZeroVector;
 	bool bShowroom = false;
+	bool bInside = false;
 	bool bNitro = false;
 	bool bPlayer = false;
 	bool bPolice = false;

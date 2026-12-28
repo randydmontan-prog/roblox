@@ -12,7 +12,23 @@ Seven cars. Each takes its layout, proportions and character from a kind of real
 | Kestrine R | Rear-engined coupes, such as the Porsche 911 | Light, good grip |
 | Sorano Z | Straight-six coupes, such as the Toyota Supra | Strong mid-range |
 
-The makes are named only as references. The numbers in `ApexGarage.h` are tuned for close racing, not copied from brochures. All cars share one wheelbase, track and suspension; mass, power, grip and drag differ.
+The makes are named only as references. The numbers in `ApexGarage.h` are tuned for close racing, not copied from brochures. Mass, power, grip, drag, wheelbase and balance differ. Track width and suspension design are shared.
+
+## Chassis and cabin
+
+| Car | Wheelbase | Weight on front | Cabin |
+| --- | --- | --- | --- |
+| Corriva GT | 2.63 m | 46.5% | Race car: open-top wheel with buttons, one display, breaker panel, shell seats, full cage, tall sequential lever |
+| Pikelet RS | 2.68 m | 46.6% | Hot hatch: twin cowled dials, tablet, flat-bottomed wheel, red sports seats, back row, ball shifter |
+| Morrow 8 | 2.74 m | 45.2% | Muscle: deep barrel dials, three centre gauges, thin wooden wheel, tan lounge seats, T-handle |
+| Ostrel S | 2.85 m | 47.4% | Saloon: long twin screens, cream seats, full back row, rotary controller |
+| Zephra | 2.63 m | 44.1% | Supercar: hexagon rev counter, sloping spine with guarded starter, squared wheel, engine under the glass |
+| Kestrine R | 2.45 m | 43.2% | Rear-engined coupe: big central rev counter, round wheel, green shells, rear hoop, wooden knob |
+| Sorano Z | 2.48 m | 44.4% | Grand tourer: one large dial between two screens, stack angled to the driver, fitted luggage |
+
+`fitChassis()` in `ApexGarage.h` sets the axles. The physics, wheel arches, skirts, flares and wheels all read it, so they cannot disagree. Springs scale with the load on each axle. Cabins are in `Core/ApexCabin.h`. The steering wheel is its own mesh and turns with the front wheels. Instruments are drawn, not live: the needles do not move.
+
+To look inside: **Look inside** in the browser garage, or C (X on a pad) in the Unreal garage. In a race, C cycles to the driver's eyes.
 
 ## Changing things
 

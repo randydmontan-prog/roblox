@@ -15,20 +15,39 @@ struct CarModel
 	double yaw, gearing;           // resistance to rotating, and final drive
 	int engine;                    // CarSynth voice
 	double redline;                // rpm shown and heard at the limiter
+	double wheelbase, frontWeight; // metres, and the share of weight on the front axle
+	int trim, dial;                // cabin colour and instrument light, sRGB
 };
 constexpr int kCarModels = 7;
 inline const CarModel& carModel(int i)
 {
 	static const CarModel m[kCarModels] = {
-		{"Corriva GT", "Endurance coupe. Balanced and stable at speed.", 1365, 1.00, 1.000, 1.12, 1.000, 1.000, 1.00, 1.00, 0, 7400},
-		{"Pikelet RS", "Turbo hot hatch. Light, eager, best in tight corners.", 1240, 0.86, 1.012, 1.00, 0.985, 1.020, 0.92, 1.05, 1, 7200},
-		{"Morrow 8", "V8 muscle. Heavy, huge shove, loves to slide.", 1560, 1.17, 0.972, 1.14, 1.010, 0.970, 1.06, 0.96, 0, 6900},
-		{"Ostrel S", "Four-door sports saloon. Quick everywhere, easy to trust.", 1480, 1.06, 0.995, 1.04, 1.000, 1.008, 1.03, 1.00, 2, 7200},
-		{"Zephra", "Mid-engined supercar. Low, sharp and fastest of all.", 1330, 1.08, 1.018, 1.06, 1.012, 1.000, 0.86, 1.01, 3, 8500},
-		{"Kestrine R", "Rear-engined flat six. Rockets out of slow corners.", 1310, 0.99, 1.012, 1.03, 0.985, 1.028, 0.93, 1.02, 4, 9000},
-		{"Sorano Z", "Straight-six coupe. Long nose, wide hips, strong mid-range.", 1430, 1.05, 0.996, 1.05, 1.004, 0.990, 1.04, 0.98, 2, 7000}};
+		{"Corriva GT", "Endurance coupe. Balanced and stable at speed.", 1365, 1.00, 1.000, 1.12, 1.000, 1.000, 1.00, 1.00, 0, 7400, 2.63, .465, 0x4A4D55, 0xDCEBFF},
+		{"Pikelet RS", "Turbo hot hatch. Light, eager, best in tight corners.", 1240, 0.86, 1.012, 1.00, 0.985, 1.020, 0.92, 1.05, 1, 7200, 2.68, .466, 0x8C1D1D, 0xFF7048},
+		{"Morrow 8", "V8 muscle. Heavy, huge shove, loves to slide.", 1560, 1.17, 0.972, 1.14, 1.010, 0.970, 1.06, 0.96, 0, 6900, 2.74, .452, 0x8A5430, 0xFFB860},
+		{"Ostrel S", "Four-door sports saloon. Quick everywhere, easy to trust.", 1480, 1.06, 0.995, 1.04, 1.000, 1.008, 1.03, 1.00, 2, 7200, 2.85, .474, 0xB8A88C, 0x9CCBFF},
+		{"Zephra", "Mid-engined supercar. Low, sharp and fastest of all.", 1330, 1.08, 1.018, 1.06, 1.012, 1.000, 0.86, 1.01, 3, 8500, 2.63, .441, 0xC79A10, 0xFFE27A},
+		{"Kestrine R", "Rear-engined flat six. Rockets out of slow corners.", 1310, 0.99, 1.012, 1.03, 0.985, 1.028, 0.93, 1.02, 4, 9000, 2.45, .432, 0x2C5140, 0xF4F0E0},
+		{"Sorano Z", "Straight-six coupe. Long nose, wide hips, strong mid-range.", 1430, 1.05, 0.996, 1.05, 1.004, 0.990, 1.04, 0.98, 2, 7000, 2.48, .444, 0x2F4E7E, 0x7AD0FF}};
 	return m[i < 0 || i >= kCarModels ? 0 : i];
 }
+
+/**
+ * Fits a car's own wheelbase and balance. The body, wheels and physics all read the axle positions this gives,
+ * so they cannot disagree. Springs follow the weight on each axle, which keeps ride height and firmness as tuned.
+ */
+inline void fitChassis(VehicleParams& p, int model)
+{
+	const CarModel& k = carModel(model);
+	const double f = k.frontWeight / p.frontWeight, r = (1 - k.frontWeight) / (1 - p.frontWeight);
+	for (int a = 0; a < 2; ++a)
+	{
+		AxleParams& x = a ? p.rear : p.front; const double g = a ? r : f;
+		x.spring *= g; x.bump *= g; x.rebound *= g; x.antiRoll *= g;
+	}
+	p.wheelbase = k.wheelbase; p.frontWeight = k.frontWeight;
+}
+inline VehicleParams chassis(int model) { VehicleParams p; fitChassis(p, model); return p; }
 
 /** Everything about a car that only changes how it looks, plus which model it is. */
 struct CarLook
@@ -121,6 +140,7 @@ struct Garage
 	void apply(Vehicle& v, bool arcade, int model = 0) const
 	{
 		const CarModel& k = carModel(model);
+		fitChassis(v.p, model);
 		v.p.inertia = v.p.inertia * (k.mass / v.p.mass);
 		v.p.inertia.z *= k.yaw;
 		v.p.finalDrive *= k.gearing;

@@ -43,13 +43,39 @@ static void carMeshTests()
 		const Mesh body = CarMesh::body(vp, c); const CarMesh::Shape& s = CarMesh::shape(c);
 		audit("car body", body, 20000, 260000);
 		Mesh in; CarMesh::cockpit(in, 0, c); double out = -1;
-		for (const MeshPart& p : in.part) for (const Vec3& v : p.v) out = std::max(out, v.z - CarMesh::shellTop(c, v.x, v.y));
+		for (const MeshPart& p : in.part) for (const Vec3& v : p.v) if (v.z > s.belt(v.x) + .004) out = std::max(out, v.z - CarMesh::shellTop(c, v.x, v.y)); // the glass starts at the belt
 		within("cabin parts through the roof (m)", out, -1, -0.004);
+		// Physics and bodywork must agree on where the wheels are, and nothing may stand in a wheel's way.
+		Vehicle car; Garage().apply(car, true, c);
+		within("wheels sit in the arches (mm)", 1000 * std::max(std::fabs(car.wheelAnchor(0).x - s.front()), std::fabs(car.wheelAnchor(2).x - s.rear())), 0, .01);
+		int fouled = 0; for (const Mesh& whole : {body, CarMesh::kit(vp, c, 1)}) for (const MeshPart& p : whole.part) for (const Vec3& q : p.v) for (double wx : {s.front(), s.rear()}) if (std::fabs(q.y) > .70 && std::fabs(q.y) < .96 && std::hypot(q.x - wx, q.z + vp.cgHeight - vp.wheelRadius) < vp.wheelRadius + .015) ++fouled;
+		within("bodywork inside the wheels", fouled, 0, 0);
+		within("front overhang (m)", s.nose - s.front(), .60, 1.10); within("rear overhang (m)", s.rear() - s.tail, .60, 1.40);
+		{
+			// Ride firmness should not drift with the weight split.
+			const Vehicle ref; double worst = 0; for (int i : {0, 2}) worst = std::max(worst, std::fabs((car.staticCompression(i) / car.p.mass) / (ref.staticCompression(i) / ref.p.mass) - 1));
+			within("spring rates follow the axle load", worst, 0, 1e-6);
+		}
+		audit("steering wheel", CarMesh::steering(c), 1000, 6000);
 		// The painted nose and tail must end where the shape says, or the bumper has come away.
 		double nose = -9, tail = 9; for (const Vec3& v : body.part[int(Mat::Paint)].v) { nose = std::max(nose, v.x); tail = std::min(tail, v.x); }
 		within("nose ends at its plan (m)", nose - s.nose, 0, .05); within("tail ends at its plan (m)", s.tail - tail, 0, .05);
 		for (int k = 1; k < CarLook::choices(CarLook::Wing); ++k) audit("rear wing", CarMesh::wing(vp, c, k), 20, 2000);
 		for (int k = 1; k < CarLook::choices(CarLook::Kit); ++k) audit("body kit", CarMesh::kit(vp, c, k), 100, 8000);
+	}
+	{
+		// No two cars may share a wheelbase, a cabin or a steering wheel.
+		int same = 0;
+		for (int a = 0; a < kCarModels; ++a) for (int b = a + 1; b < kCarModels; ++b)
+		{
+			Mesh x, y; CarMesh::cockpit(x, 0, a); CarMesh::cockpit(y, 0, b);
+			if (std::fabs(carModel(a).wheelbase - carModel(b).wheelbase) < 1e-9 && std::fabs(carModel(a).frontWeight - carModel(b).frontWeight) < 1e-9) ++same;
+			if (carModel(a).trim == carModel(b).trim || x.triangles() == y.triangles()) ++same;
+			const Mesh p = CarMesh::steering(a), q = CarMesh::steering(b);
+			bool alike = p.triangles() == q.triangles(); for (int k = 0; alike && k < kMatCount; ++k) { alike = p.part[k].v.size() == q.part[k].v.size(); for (size_t i = 0; alike && i < p.part[k].v.size(); ++i) alike = (p.part[k].v[i] - q.part[k].v[i]).len() < 1e-6; }
+			same += alike;
+		}
+		within("cars sharing a chassis or cabin", same, 0, 0);
 	}
 	within("no wing, no kit", double(CarMesh::wing(vp, 0, 0).triangles() + CarMesh::kit(vp, 0, 0).triangles()), 0, 0);
 	for (int k = 0; k < CarLook::choices(CarLook::Wheels); ++k)

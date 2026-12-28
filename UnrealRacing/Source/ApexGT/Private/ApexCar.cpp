@@ -18,11 +18,8 @@ namespace
 	/** Roughness, metallic and clear coat for apex::CarLook::Finish. */
 	const float Finishes[5][3] = {{0.28f, 0.50f, 1.f}, {0.36f, 0.f, 1.f}, {0.24f, 0.70f, 1.f}, {0.46f, 0.35f, 0.25f}, {0.72f, 0.f, 0.f}};
 
-	FLinearColor Swatch(int32 Option, const apex::CarLook& Look)
-	{
-		const int32 C = apex::CarLook::swatch(Option, Look.pick[Option]);
-		return FLinearColor::FromSRGBColor(FColor(uint8(C >> 16), uint8(C >> 8), uint8(C)));
-	}
+	FLinearColor FromHex(int32 C) { return FLinearColor::FromSRGBColor(FColor(uint8(C >> 16), uint8(C >> 8), uint8(C))); }
+	FLinearColor Swatch(int32 Option, const apex::CarLook& Look) { return FromHex(apex::CarLook::swatch(Option, Look.pick[Option])); }
 }
 
 FString FApexCarMeshes::PartName(EPart Part, int32 Kind, int32 Variant)
@@ -33,6 +30,7 @@ FString FApexCarMeshes::PartName(EPart Part, int32 Kind, int32 Variant)
 	case EPart::Wing: return FString::Printf(TEXT("CarWing%d_%d"), Kind, Variant);
 	case EPart::Kit: return FString::Printf(TEXT("CarKit%d_%d"), Kind, Variant);
 	case EPart::Wheel: return FString::Printf(TEXT("Wheel%d_%d"), Kind, Variant);
+	case EPart::Steering: return FString::Printf(TEXT("CarSteering%d"), Kind);
 	default: return FString::Printf(TEXT("CarCaliper%d"), Variant);
 	}
 }
@@ -46,6 +44,7 @@ apex::Mesh FApexCarMeshes::Build(EPart Part, int32 Kind, int32 Variant)
 	case EPart::Wing: return apex::CarMesh::wing(P, Kind, Variant);
 	case EPart::Kit: return apex::CarMesh::kit(P, Kind, Variant);
 	case EPart::Wheel: return apex::CarMesh::wheel(P, Variant != 0, Kind);
+	case EPart::Steering: return apex::CarMesh::steering(Kind);
 	default: return apex::CarMesh::caliper(Variant != 0);
 	}
 }
@@ -101,6 +100,7 @@ AApexCar::AApexCar()
 	Calipers.Add(MakeMesh(TEXT("CaliperFR")));
 	Calipers.Add(MakeMesh(TEXT("CaliperRL")));
 	Calipers.Add(MakeMesh(TEXT("CaliperRR")));
+	Helm = MakeMesh(TEXT("SteeringWheel"));
 	Flame = MakeMesh(TEXT("Flame"));
 	Flame->SetCastShadow(false);
 	Flame->SetVisibility(false);
@@ -217,6 +217,8 @@ void AApexCar::ApplyLook(FApexCarMeshes& Meshes, const apex::CarLook& Look)
 		if (Kind == apex::Mat::Caliper) M->SetVectorParameterValue(TEXT("Color"), Swatch(CL::Caliper, Look));
 		if (Kind == apex::Mat::Glass) M->SetScalarParameterValue(TEXT("Tint"), 0.28f + 0.26f * Look.pick[CL::Tint]);
 		if (Kind == apex::Mat::Accent && bPolice) M->SetVectorParameterValue(TEXT("Color"), FLinearColor::FromSRGBColor(FColor::FromHex(TEXT("12337A"))));
+		if (Kind == apex::Mat::Trim) M->SetVectorParameterValue(TEXT("Color"), FromHex(apex::carModel(Model).trim));
+		if (Kind == apex::Mat::Dial) M->SetVectorParameterValue(TEXT("Glow"), FromHex(apex::carModel(Model).dial));
 		if (Kind == apex::Mat::TailLight) TailLight = M;
 		return M;
 	};
@@ -236,6 +238,17 @@ void AApexCar::ApplyLook(FApexCarMeshes& Meshes, const apex::CarLook& Look)
 		Dress(Wheels[W], EPart::Wheel, Look.pick[CL::Wheels], Left);
 		Dress(Calipers[W], EPart::Caliper, 0, Left);
 	}
+	Dress(Helm, EPart::Steering, Model, 0);
+	// Everything placed by hand sits where this model's own chassis puts it.
+	const apex::VehicleParams P = apex::chassis(Model);
+	AxleX[0] = P.cgToFront();
+	AxleX[1] = -P.cgToRear();
+	Eye = apex::CarMesh::eye(Model, P.cgHeight);
+	NoseX = apex::CarMesh::shape(Model).nose;
+	TailX = apex::CarMesh::shape(Model).tail;
+	HelmAt = ToUE(apex::CarMesh::hub(Model, P.cgHeight));
+	HeadLight->SetRelativeLocation(FVector(NoseX * 100.0 - 22.0, 0, 20));
+	NitroLight->SetRelativeLocation(FVector(TailX * 100.0 - 36.0, 0, 0));
 	WheelOut = Look.pick[CL::Kit] == 2 ? 0.03f : 0.f;
 	GlowLight->SetLightColor(Swatch(CL::Glow, Look));
 	GlowLight->SetIntensity(Look.pick[CL::Glow] ? 3.f : 0.f);
@@ -319,6 +332,7 @@ void AApexCar::UpdateVisuals(const apex::CarSlot& Slot, float DeltaSeconds, floa
 	{
 		const apex::WheelState& W = V.wheel[I];
 		apex::Vec3 Hub = V.wheelAnchor(I);
+		Hub.x = AxleX[I < 2 ? 0 : 1]; // the garage can show a model the session is not running
 		Hub.z = W.hubDrop;
 		const FQuat Rotation = FQuat(FVector::ZAxisVector, W.steer) * FQuat(FVector::YAxisVector, W.spin);
 		Hub.y += (I & 1) ? WheelOut : -WheelOut;
@@ -328,6 +342,8 @@ void AApexCar::UpdateVisuals(const apex::CarSlot& Slot, float DeltaSeconds, floa
 		Squeal = FMath::Max(Squeal, apex::saturate((W.tire.saturation - 1.0) / 1.5) * apex::saturate(W.tire.slipSpeed / 6.0));
 		if (W.surface == apex::Surface::Kerb) Rumble = 0.6;
 	}
+	HelmTurn = FMath::FInterpTo(HelmTurn, FMath::Clamp(V.wheel[0].steer * 7.0, -1.9, 1.9), double(DeltaSeconds), 14.0);
+	Helm->SetRelativeLocationAndRotation(HelmAt, FQuat(FVector::YAxisVector, apex::Cabin::kRake) * FQuat(FVector::XAxisVector, -HelmTurn));
 	if (TailLight) TailLight->SetScalarParameterValue(TEXT("GlowStrength"), V.input.brake > 0.05 ? 32.f : 8.f);
 
 	Flame->SetVisibility(bNitro);
@@ -335,7 +351,7 @@ void AApexCar::UpdateVisuals(const apex::CarSlot& Slot, float DeltaSeconds, floa
 	if (bNitro)
 	{
 		const double Length = FMath::FRandRange(0.35, 0.65);
-		Flame->SetRelativeLocation(FVector(-236.0 - 50.0 * Length, 0, -2));
+		Flame->SetRelativeLocation(FVector(TailX * 100.0 - 10.0 - 50.0 * Length, 0, -2));
 		Flame->SetRelativeScale3D(FVector(0.13, 0.13, Length));
 	}
 	if (bPolice)
@@ -370,6 +386,17 @@ void AApexCar::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	if (!bPlayer) return;
+	if (bShowroom && bInside)
+	{
+		// In the driver's seat, looking slowly around the cabin.
+		const FTransform Seat = Chassis->GetComponentTransform();
+		const double Turn = 0.35 + 0.55 * FMath::Sin(GetWorld()->GetTimeSeconds() * 0.35);
+		const FVector From = Seat.TransformPosition(ToUE(Eye));
+		Camera->SetWorldLocationAndRotation(From, (Seat.TransformPosition(ToUE(Eye) + FVector(FMath::Cos(Turn), FMath::Sin(Turn), -0.30) * 100.0) - From).Rotation());
+		Camera->SetFieldOfView(95.f);
+		bSnapCamera = true;
+		return;
+	}
 	if (bShowroom)
 	{
 		const double A = GetWorld()->GetTimeSeconds() * 0.22;
@@ -401,13 +428,15 @@ void AApexCar::Tick(float DeltaSeconds)
 	}
 	else
 	{
-		CameraPos = Car.TransformPosition(CameraMode == 2 ? FVector(55, 0, 92) : FVector(238, 0, 12));
-		CameraAim = Car.TransformPosition(FVector(3000, 0, 40));
+		// Driver's eyes, bonnet or bumper.
+		const FVector Mount = CameraMode == 2 ? ToUE(Eye) : CameraMode == 3 ? FVector(95, 0, 72) : FVector(NoseX * 100.0 + 10.0, 0, 15);
+		CameraPos = Car.TransformPosition(Mount);
+		CameraAim = Car.TransformPosition(CameraMode == 2 ? Mount + FVector(3000, 0, -330) : FVector(3000, 0, 40));
 		bSnapCamera = true;
 	}
 	const double Jitter = Shake * 11.0 + FMath::Max(0.0, SpeedMs - 55.0) * 0.05;
-	const FVector Eye = CameraPos + FMath::VRand() * Jitter;
-	Camera->SetWorldLocationAndRotation(Eye, (CameraAim - Eye).Rotation());
+	const FVector From = CameraPos + FMath::VRand() * Jitter;
+	Camera->SetWorldLocationAndRotation(From, (CameraAim - From).Rotation());
 	const float Fov = 72.f + SpeedMs * 0.17f + (bNitro ? 10.f : 0.f);
 	Camera->SetFieldOfView(FMath::FInterpTo(Camera->FieldOfView, Fov, DeltaSeconds, 5.f));
 }
