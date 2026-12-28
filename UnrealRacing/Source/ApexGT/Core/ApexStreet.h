@@ -112,6 +112,7 @@ struct Pursuit
 	double bust = 0;       // 0..1
 	double evade = 0;      // 0..1
 	double elapsed = 0;
+	bool engaged = false;  // a unit has made contact, so there is something to escape from
 
 	int unitsWanted() const { return std::min(6, 1 + int(heat)); }
 	int payout() const { return state == State::Escaped ? int(1500 * heat + 25 * elapsed) : 0; }
@@ -123,7 +124,8 @@ struct Pursuit
 		heat = std::min(5.0, 1.0 + elapsed / 40.0);
 		const bool pinned = playerSpeed < 5.0 && nearestCop < 14.0 && elapsed > 5.0;
 		bust = clampd(bust + (pinned ? dt / 3.5 : -dt / 2.0), 0.0, 1.0);
-		const bool clear = nearestCop > 130.0;
+		engaged = engaged || nearestCop < 90.0;
+		const bool clear = engaged && nearestCop > 130.0;
 		evade = clampd(evade + (clear ? dt / 12.0 : -dt / 5.0), 0.0, 1.0);
 		state = bust >= 1 ? State::Busted : evade >= 1 ? State::Escaped : clear ? State::Cooldown : State::Chasing;
 	}

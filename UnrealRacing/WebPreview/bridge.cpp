@@ -1,0 +1,104 @@
+// Thin C interface over the shared game core for the browser preview.
+#include "../Source/ApexGT/Core/ApexGame.h"
+#include "../Source/ApexGT/Core/ApexMesh.h"
+#include "../Source/ApexGT/Core/ApexSynth.h"
+#include <emscripten/emscripten.h>
+using namespace apex;
+
+static Session g;
+static std::vector<Mesh> meshes;
+static std::vector<float> buf, hud, xf, audio;
+static CarSynth synth(48000);
+static SynthTargets tone;
+static double fps = 1 / 120.0, spare = 0;
+
+extern "C" {
+EMSCRIPTEN_KEEPALIVE void start(int map, int mode, int laps, double difficulty, double wet, int arcade, int manual)
+{
+	EventSetup e; e.map = map; e.mode = GameMode(mode); e.laps = laps; e.difficulty = difficulty; e.wetness = wet; e.arcade = arcade; e.manualGears = manual;
+	g.begin(e); spare = 0;
+}
+/** which: 0 body, 1 right wheel, 2 left wheel, 3 circuit. Returns the number of chunks. */
+EMSCRIPTEN_KEEPALIVE int buildMeshes(int which)
+{
+	meshes.clear();
+	VehicleParams p;
+	if (which == 0) meshes.push_back(CarMesh::body(p));
+	else if (which < 3) meshes.push_back(CarMesh::wheel(p, which == 2));
+	else
+	{
+		const Track& t = g.track; const TrackMesh m(t);
+		for (int i = 0; i < t.count(); i += 100) { const int to = std::min(i + 100, t.count()); meshes.push_back(m.roadChunk(i, to)); meshes.push_back(m.detailChunk(i, to)); }
+		meshes.push_back(m.landmarks()); meshes.push_back(m.scenery(7));
+		double x0, y0, x1, y1; m.bounds(420, x0, y0, x1, y1);
+		meshes.push_back(m.terrain(x0, y0, int((x1 - x0) / 10), int((y1 - y0) / 10), 10));
+	}
+	return int(meshes.size());
+}
+EMSCRIPTEN_KEEPALIVE int materials() { return kMatCount; }
+EMSCRIPTEN_KEEPALIVE int vertexCount(int c, int m) { return int(meshes[size_t(c)].part[m].v.size()); }
+EMSCRIPTEN_KEEPALIVE int indexCount(int c, int m) { return int(meshes[size_t(c)].part[m].idx.size()); }
+/** Interleaved position + normal, already in Y-up right-handed axes. */
+EMSCRIPTEN_KEEPALIVE float* vertices(int c, int m)
+{
+	const MeshPart& p = meshes[size_t(c)].part[m]; buf.clear();
+	for (size_t i = 0; i < p.v.size(); ++i) for (float f : {float(p.v[i].x), float(p.v[i].z), float(p.v[i].y), float(p.n[i].x), float(p.n[i].z), float(p.n[i].y)}) buf.push_back(f);
+	return buf.data();
+}
+EMSCRIPTEN_KEEPALIVE int* indices(int c, int m)
+{
+	std::vector<int>& i = meshes[size_t(c)].part[m].idx;
+	for (size_t k = 0; k + 2 < i.size(); k += 3) std::swap(i[k + 1], i[k + 2]);
+	return i.data();
+}
+EMSCRIPTEN_KEEPALIVE void tick(double dt, double steer, double throttle, double brake, double handbrake, int nitro)
+{
+	DriverInput in; in.steer = steer; in.throttle = throttle; in.brake = brake; in.handbrake = handbrake; in.nitro = nitro;
+	CarSlot& p = g.cars[0];
+	// Brake doubles as reverse once stopped.
+	if (p.v.gear == -1) { in.throttle = brake; in.brake = throttle; if (throttle > 0 && p.v.speed < 1) p.v.shiftUp(); }
+	else if (brake > 0 && throttle < .05 && p.v.speed < 1 && g.state == Session::State::Running && p.v.gear > -1) p.v.shiftDown();
+	else if (p.v.gear == 0 && !p.v.shifting()) p.v.shiftUp();
+	spare = std::min(spare + dt, 0.1);
+	while (spare >= fps) { g.think(in, fps); g.moveAndCollide(fps); spare -= fps; }
+}
+EMSCRIPTEN_KEEPALIVE void shift(int d) { d > 0 ? g.cars[0].v.shiftUp() : g.cars[0].v.shiftDown(); }
+EMSCRIPTEN_KEEPALIVE void recover() { g.recoverPlayer(); }
+EMSCRIPTEN_KEEPALIVE int carCount() { return int(g.cars.size()); }
+/** Per car: active, police, pos xyz, quat xyzw, steer, 4 spins, 4 hub drops, brake, nitro, slipSpeed (22 floats). */
+EMSCRIPTEN_KEEPALIVE float* transforms()
+{
+	xf.clear();
+	for (const CarSlot& c : g.cars)
+	{
+		const RigidState& b = c.v.body;
+		for (double f : {double(c.active), double(c.police), b.pos.x, b.pos.z, b.pos.y, -b.rot.x, -b.rot.z, -b.rot.y, b.rot.w, c.v.wheel[0].steer}) xf.push_back(float(f));
+		for (const WheelState& w : c.v.wheel) xf.push_back(float(w.spin));
+		for (const WheelState& w : c.v.wheel) xf.push_back(float(w.hubDrop));
+		double slip = 0; for (const WheelState& w : c.v.wheel) if (w.contact && w.tire.saturation > 1.2) slip = std::max(slip, w.tire.slipSpeed);
+		xf.push_back(float(c.v.input.brake)); xf.push_back(c.v.nitroActive); xf.push_back(float(slip)); xf.push_back(float(c.impact));
+	}
+	return xf.data();
+}
+EMSCRIPTEN_KEEPALIVE float* readHud()
+{
+	const CarSlot& p = g.cars[0]; const Vehicle& v = p.v;
+	int racers = 0; for (const CarSlot& c : g.cars) racers += !c.police;
+	hud.clear();
+	for (double f : {v.speedKmh(), v.rpm(), double(v.gear), v.nitro, double(int(g.state)), g.clock, double(g.position), double(racers), double(p.entry.lap), p.entry.lapTime,
+		p.entry.lastLap, p.entry.bestLap, g.style.total, g.style.chain, g.style.multiplier, g.pursuit.heat, g.pursuit.bust, g.pursuit.evade, double(int(g.pursuit.state)), double(g.reward),
+		v.damage, double(p.here.index), v.slipstream, g.nearestCop, double(p.entry.lapValid), v.accelLat / kGravity, p.entry.progress, v.driftAngle}) hud.push_back(float(f));
+	return hud.data();
+}
+EMSCRIPTEN_KEEPALIVE int nodeCount() { return g.track.count(); }
+EMSCRIPTEN_KEEPALIVE float* nodeLine() { buf.clear(); for (const TrackNode& n : g.track.nodes) { buf.push_back(float(n.pos.x)); buf.push_back(float(n.pos.y)); } return buf.data(); }
+EMSCRIPTEN_KEEPALIVE float* lamps(int) { buf.clear(); buf.push_back(0); for (const Vec3& l : TrackMesh(g.track).lampPositions()) { buf.push_back(float(l.x)); buf.push_back(float(l.z)); buf.push_back(float(l.y)); } buf[0] = float((buf.size() - 1) / 3); return buf.data(); }
+EMSCRIPTEN_KEEPALIVE float* sound(int frames, double rate)
+{
+	static double last = 0; if (rate != last) { synth.setRate(rate); last = rate; }
+	const Vehicle& v = g.cars[0].v; double sl = 0, ru = 0;
+	for (const WheelState& w : v.wheel) if (w.contact) { sl = std::max(sl, saturate((w.tire.saturation - 1.0) / 1.5) * saturate(w.tire.slipSpeed / 6)); if (w.surface == Surface::Kerb && g.track.info.theme != Theme::NeonCoast) ru = 1; }
+	tone.rpm = float(v.rpm()); tone.load = float(v.appliedThrottle); tone.squeal = float(sl); tone.speed = float(v.speed); tone.rumble = float(ru);
+	audio.resize(size_t(frames)); synth.render(audio.data(), frames, 1, tone); return audio.data();
+}
+}

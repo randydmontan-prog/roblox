@@ -395,6 +395,13 @@ public:
 		return v;
 	}
 
+	double pointSpeed(double s) const
+	{
+		s = std::fmod(s, length);
+		if (s < 0) s += length;
+		return at(int(s / length * count())).speed;
+	}
+
 	double plannedLapTime() const
 	{
 		double t = 0;

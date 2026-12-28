@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Neon Redline preview</title>
+<meta name="claude:search" content="Playable browser preview of Neon Redline, an original 3D street-racing game. Pick one of three maps and drive a race, police pursuit, drift attack or time trial with keyboard, gamepad or touch. Dusk plum and coral look with a tachometer, nitrous bar and minimap. Arcade racing game, car game, build preview.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira+Condensed:ital,wght@0,500;0,700;1,800&family=Saira:wght@400;600&display=swap">
+<style>
+:root{color-scheme:dark;--plum:#2b1036;--deep:#1c0a25;--coral:#ff7a5c;--sea:#53d8c9;--ink:#fff3ea;--dim:#d3b6cb}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--plum);color:var(--ink);font:16px/1.5 Saira,system-ui,sans-serif;overflow:hidden;touch-action:manipulation}
+#view{position:fixed;inset:0;width:100%;height:100%;display:block}
+button,select{font:600 16px/1.2 Saira,system-ui,sans-serif;color:inherit;min-height:44px;border:0;border-radius:4px;cursor:pointer}
+:focus-visible{outline:3px solid var(--sea);outline-offset:2px}
+#menu{position:fixed;inset:0;overflow:auto;background:linear-gradient(180deg,#2b1036e8 0%,#5a1f4ae0 55%,#a43f4fe0 100%);padding:clamp(18px,4vw,48px) max(5vw,16px)}
+#menu>div{max-width:1120px;margin:auto}
+h1{font:italic 800 clamp(44px,8vw,84px)/.95 "Saira Condensed",sans-serif;margin:0 0 6px}
+h2{font:700 24px/1.1 "Saira Condensed",sans-serif;margin:26px 0 10px}
+p{margin:0;max-width:64ch}
+.maps,.modes{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.pick{background:#1c0a2599;padding:14px;text-align:left;display:grid;gap:4px;align-content:start}
+.pick b{font:700 24px/1.1 "Saira Condensed",sans-serif}
+.pick span{font-weight:400;font-size:14px;color:var(--dim)}
+.pick[aria-pressed=true]{background:var(--ink);color:var(--deep)}.pick[aria-pressed=true] span{color:#5d3a57}
+.pick svg{width:100%;height:92px;fill:none;stroke:currentColor;stroke-width:3;stroke-linejoin:round}
+.row{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;margin-top:18px}
+.row label{display:flex;gap:8px;align-items:center;min-height:44px}
+select{background:#1c0a25;padding:0 12px}input[type=checkbox]{width:22px;height:22px;accent-color:var(--sea)}
+#go{background:var(--coral);color:#260a1c;font:italic 800 28px/1 "Saira Condensed",sans-serif;padding:14px 38px}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:8px 40px;margin-bottom:24px}
+ul{margin:0;padding:0;list-style:none}li{padding:6px 0;border-top:1px solid #ffffff2e}
+li b{color:var(--sea);font-weight:600}
+#hud{position:fixed;inset:0;pointer-events:none;font-family:"Saira Condensed",sans-serif;text-shadow:0 1px 5px #0009}
+#pos{position:absolute;left:24px;top:16px;font:italic 800 54px/1 "Saira Condensed",sans-serif}#pos small{font-size:26px;opacity:.85}
+#times{position:absolute;right:24px;top:18px;text-align:right;font-size:20px;line-height:1.25;font-variant-numeric:tabular-nums}
+#map2{position:absolute;left:18px;bottom:18px;width:170px;height:170px}
+#dash{position:absolute;right:14px;bottom:10px;width:270px;height:210px}
+#msg{position:absolute;left:0;right:0;top:24%;text-align:center;font:italic 800 clamp(40px,9vw,104px)/1 "Saira Condensed",sans-serif}
+#sub{position:absolute;left:0;right:0;top:13%;text-align:center;font-size:28px;font-weight:700}
+#heat{position:absolute;left:50%;top:18px;transform:translateX(-50%);width:min(320px,40vw);text-align:center;font-size:20px;font-weight:700}
+.bar{height:9px;background:#0007;margin-top:3px}.bar i{display:block;height:100%;width:0}
+#touch{position:fixed;inset:auto 0 0 0;display:none;justify-content:space-between;padding:12px;gap:8px;align-items:end;user-select:none;-webkit-user-select:none}
+#touch div{display:flex;gap:8px;flex-wrap:wrap;max-width:48%}
+#touch button{width:68px;height:68px;background:#1c0a25a8;touch-action:none;font-size:14px}
+#back{position:fixed;left:24px;top:84px;background:#1c0a25a8;padding:0 16px;display:none}
+#load{padding:12px 0;font-size:18px}
+[hidden]{display:none!important}
+@media(pointer:coarse){#touch.on{display:flex}#map2{bottom:170px;width:110px;height:110px}#dash{bottom:160px;width:200px;height:156px}}
+</style></head><body>
+<canvas id="view"></canvas>
+<div id="hud" hidden><div id="pos"></div><div id="times"></div><canvas id="map2" width="340" height="340"></canvas><canvas id="dash" width="540" height="420"></canvas>
+<div id="heat" hidden><span id="heatT"></span><div class="bar"><i id="bust" style="background:#ff4d4d"></i></div><div class="bar"><i id="evade" style="background:#53d8c9"></i></div></div><div id="sub"></div><div id="msg"></div></div>
+<button id="back">Menu</button>
+<div id="touch"><div><button data-k="ArrowLeft">Left</button><button data-k="ArrowRight">Right</button></div><div style="justify-content:flex-end"><button data-k="ShiftLeft">Nitrous</button><button data-k="Space">Drift</button><button data-k="ArrowDown">Brake</button><button data-k="ArrowUp">Gas</button></div></div>
+<div id="menu"><div>
+<h1>Neon Redline</h1>
+<p>Browser preview of the game being built for Unreal Engine 5. The handling, opponents, police, maps and car shapes run from the same C++ code; Unreal adds its own lighting, materials and collisions.</p>
+<div id="load">Loading the simulation…</div>
+<form id="setup" hidden>
+<h2>Map</h2><div class="maps" id="maps"></div>
+<h2>Event</h2><div class="modes" id="modes"></div>
+<div class="row"><button id="go" type="submit">Drive</button>
+<label>Laps <select id="laps"><option>1</option><option selected>2</option><option>3</option><option>5</option></select></label>
+<label>Rivals <select id="diff"><option value=".25">Relaxed</option><option value=".6" selected>Quick</option><option value="1">Ruthless</option></select></label>
+<label><input type="checkbox" id="arcade" checked>Arcade handling</label><label><input type="checkbox" id="wet">Rain-soaked</label><label><input type="checkbox" id="manual">Manual gears</label></div>
+</form>
+<div class="cols"><div><h2>Controls</h2><ul><li><b>W A S D</b> or arrows: drive and steer</li><li><b>Space</b>: handbrake, to start a drift</li><li><b>Shift</b>: nitrous</li><li><b>C</b> camera, <b>R</b> back on track, <b>E / Q</b> gears</li><li>Gamepads and touch work too</li></ul></div>
+<div><h2>Build progress</h2><ul id="log"></ul></div></div>
+</div></div>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+<script src="core.js"></script>
+<script type="module" src="game.js"></script>
+</body></html>

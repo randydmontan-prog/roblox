@@ -1,6 +1,6 @@
 // Headless checks for the simulation core. No Unreal needed: see run_tests.sh.
 #include "../Source/ApexGT/Core/ApexDriver.h"
-#include "../Source/ApexGT/Core/ApexStreet.h"
+#include "../Source/ApexGT/Core/ApexGame.h"
 #include "../Source/ApexGT/Core/ApexSynth.h"
 #include "../Source/ApexGT/Core/ApexMesh.h"
 #include <cstdio>
@@ -206,10 +206,10 @@ static double soloLap(const Track& t, double skill, double wet, double& worst, i
 	return e.lap >= laps ? e.lastLap : 1e9;
 }
 
-static void raceTests(const Track& t)
+static void raceTests(const Track& t, int id)
 {
 	printf("\n-- AI laps and race: %s\n", t.info.name);
-	std::ofstream csv("lap.csv");
+	std::ofstream csv(std::string("lap") + char('0' + id) + ".csv");
 	csv << "t,s,lat,kmh,plan,thr,brk,steer,gear,rpm,latg,longg,tyreT,wear,brakeT\n";
 	double worst;
 	const double fast = soloLap(t, 1.0, 0, worst, 2, &csv);
@@ -366,6 +366,37 @@ static void streetTests(const Track& t)
 	}
 }
 
+// Full events through the same Session class the game uses, collisions included.
+// The "player" is steered by the AI so every mode can be played to its end.
+static void sessionTests(int map)
+{
+	printf("\n-- full events: %s\n", Track::make(map).info.name);
+	for (int m = 0; m < int(GameMode::Count); ++m)
+	{
+		EventSetup e; e.map = map; e.mode = GameMode(m); e.laps = 2;
+		Session s; s.begin(e); Driver d; d.skill = 0.97; bool bad = false; double t = 0, wall = 0; int cops = 0;
+		for (; t < 260 && s.state != Session::State::Finished; t += 1 / 60.0)
+		{
+			const CarSlot& p = s.player();
+			DriverInput in = d.update(s.track, p.v, p.here, {}, 1 / 60.0);
+			in.steer *= p.v.p.maxSteer / std::max(0.05, p.v.usefulSteerLimit());
+			if (s.setup.mode == GameMode::Pursuit && s.clock > 70) { in = DriverInput(); in.brake = 1; }
+			s.think(in, 1 / 60.0); s.moveAndCollide(1 / 60.0);
+			if (d.wantsReset) s.recoverPlayer();
+			int live = 0;
+			for (const CarSlot& c : s.cars) { const Vec3& q = c.v.body.pos; if (!std::isfinite(q.x + q.y + q.z)) bad = true; if (c.active) wall = std::max(wall, std::fabs(c.here.lateral) - s.track.barrier()); live += c.police && c.active; }
+			cops = std::max(cops, live);
+		}
+		char b[80]; const char* n = modeName(e.mode);
+		snprintf(b, sizeof b, "%s: numerically sound", n); within(b, bad, 0, 0);
+		snprintf(b, sizeof b, "%s: furthest through a wall (m)", n); within(b, wall, -20, 0.5);
+		if (e.mode != GameMode::TimeTrial) { snprintf(b, sizeof b, "%s: reaches an ending (s)", n); within(b, t, 30, 259); }
+		if (e.mode == GameMode::Circuit) { snprintf(b, sizeof b, "%s: finishing position", n); within(b, s.position, 1, 8); snprintf(b, sizeof b, "%s: prize money", n); within(b, s.reward, 300, 8000); }
+		if (e.mode == GameMode::Pursuit) { snprintf(b, sizeof b, "%s: units on the road", n); within(b, cops, 2, 6); snprintf(b, sizeof b, "%s: stopping means busted", n); within(b, int(s.pursuit.state), 3, 3); }
+		if (e.mode == GameMode::TimeTrial) { snprintf(b, sizeof b, "%s: laps counted", n); within(b, s.player().entry.lap, 1, 4); }
+	}
+}
+
 static void synthTests()
 {
 	puts("\n-- audio");
@@ -393,15 +424,23 @@ static void synthTests()
 
 #include "mesh_tests.inl"
 
-int main()
+// Usage: core_tests            everything
+//        core_tests core       car, rules, street systems, audio
+//        core_tests map N      one circuit
+int main(int argc, char** argv)
 {
-	const Track t = Track::apexRidge();
-	tyreTests(); carTests(); rulesTests(t); streetTests(t); synthTests(); carMeshTests();
-	for (int i = 0; i < Track::kMapCount; ++i)
+	const bool all = argc < 2;
+	if (all || !strcmp(argv[1], "core"))
 	{
-		const Track k = Track::make(i);
-		trackTests(k); raceTests(k); circuitMeshTests(k, i);
+		const Track t = Track::apexRidge();
+		tyreTests(); carTests(); rulesTests(t); streetTests(t); synthTests(); carMeshTests();
 	}
+	for (int i = 0; i < Track::kMapCount; ++i)
+		if (all || (argc > 2 && !strcmp(argv[1], "map") && atoi(argv[2]) == i))
+		{
+			const Track k = Track::make(i);
+			trackTests(k); raceTests(k, i); sessionTests(i); circuitMeshTests(k, i);
+		}
 	printf("\n%s (%d failure%s)\n", failures ? "FAILED" : "ALL PASSED", failures, failures == 1 ? "" : "s");
 	return failures ? 1 : 0;
 }
