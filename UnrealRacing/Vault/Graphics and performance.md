@@ -15,6 +15,10 @@ Epic's Lumen guide names *High* as the level for 60 fps on consoles. Lumen uses 
 
 ## Measure it
 
+**Automatic:** `Install and Play.bat` does this. The game drives itself on Apex Ridge, starting at Quality and stepping down until 95% of frames take 16.7 ms or less, then saves that preset. Results are in `Saved/Benchmark.txt`. To repeat it, run `Tools\setup_windows.ps1 -Benchmark`.
+
+**By hand:**
+
 1. Bake first (see [[Setup]]). Live geometry is slower and has no Nanite.
 2. Editor numbers are pessimistic. Use *Platforms > Windows > Package Project*, or *Play > Standalone Game*.
 3. Turn on *Frame rate readout* in the menu, choose Balanced, and drive a lap of Apex Ridge with 7 opponents.
@@ -41,17 +45,16 @@ To test hardware ray tracing: *Project Settings > Rendering > Support Hardware R
 - *View Mode > Lumen > Lumen Scene*: buildings and terrain present, not black.
 - Trees keep full crowns in the distance. If they thin out, turn on *Preserve Area* on `SM_Plant0` to `SM_Plant7`.
 
-## Assets worth adding
+## Assets
 
-None of these is installed. They need your browser or Epic account.
+**Installed** from Poly Haven, CC0, free: Boulder 01, Rock Face 03, Forest Ground 04. Credits and changes are in `Content/CREDITS.md`; `Tools/import_polyhaven.py` rebuilds them from the downloads.
 
-| Asset | Source | Licence | Cost | Use |
-|---|---|---|---|---|
-| [Boulder 01](https://polyhaven.com/a/boulder_01) | Poly Haven | CC0 | Free | Replace generated boulders |
-| [Rock Face 03](https://polyhaven.com/a/rock_face_03) | Poly Haven | CC0 | Free | Red Mesa cliffs |
-| [Forest Ground 04](https://polyhaven.com/a/forest_ground_04) | Poly Haven | CC0 | Free | Ground under trees |
-| [Megaplants: Black Alder](https://forums.unrealengine.com/t/quixel-megaplants-megaplants-black-alder/2674606) | Quixel, on Fab | Check on Fab | Check on Fab | Hero trees near the road. Uses experimental Nanite Foliage |
-| [Megaplants: European Ash](https://forums.unrealengine.com/t/quixel-megaplants-megaplants-european-ash/2883796) | Quixel, on Fab | Check on Fab | Check on Fab | Second species |
+**Not installed**, because Fab needs your Epic sign-in:
+
+| Asset | Licence and cost | Use |
+|---|---|---|
+| [Megaplants: Black Alder](https://forums.unrealengine.com/t/quixel-megaplants-megaplants-black-alder/2674606) | Check both on Fab | Hero trees near the road. Uses experimental Nanite Foliage |
+| [Megaplants: European Ash](https://forums.unrealengine.com/t/quixel-megaplants-megaplants-european-ash/2883796) | Check both on Fab | Second species |
 
 Use one or two tree species, not many: matching light and colour matters more than variety.
 

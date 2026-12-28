@@ -1,5 +1,5 @@
 """Generates the tiling surface textures (albedo + tangent normal) used by the game.
-All procedural, so there are no third-party licences. Needs numpy and Pillow."""
+All procedural. Rock and Earth come from import_polyhaven.py instead. Needs numpy and Pillow."""
 import sys
 from pathlib import Path
 import numpy as np
@@ -79,7 +79,7 @@ save("Sand", tint((.66, .50, .335), (rip, (.022, .018, .013)), (grit, (.030, .02
 # Rock: horizontal strata broken by fractures.
 lay = np.sin(2 * np.pi * (7 * y + .10 * noise(1, 8, 1.4))) + .6 * np.sin(2 * np.pi * (19 * y + .16 * noise(1, 10, 1.3)))
 r1, r2, _ = cells(90); frac = np.exp(-((r2 - r1) / 3.5) ** 2); rough = noise(6, 300, 1)
-save("Rock", tint((.52, .285, .175), (lay, (.055, .032, .020)), (rough, (.045, .030, .022)), (frac, (-.16, -.09, -.06))), lay * 1.6 + rough * 1.5 - frac * 3, .65)
+# T_Rock now comes from Tools/import_polyhaven.py; the noise above stays so later textures do not change.
 
 # Concrete: paving slabs, trowel marks, stains and pinholes.
 g = np.minimum(np.minimum(np.arange(N) % 512, 511 - np.arange(N) % 512), 99)

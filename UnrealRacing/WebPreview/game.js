@@ -9,6 +9,7 @@ const $ = id => document.getElementById(id);
 
 // Newest first. Updated as the Unreal project progresses.
 const LOG = [
+  ['Done', 'Scanned rock, boulders and bare earth from Poly Haven (CC0)'],
   ['Now', 'First build in Unreal on a real PC'],
   ['Done', 'Visual pass: real tree shapes, guardrails, power lines, farms, rocks, horizon, worn roads, car cabin'],
   ['Done', 'Graphics presets for RTX 5050 at 1080p'],
@@ -47,22 +48,26 @@ const body = [], wheelR = [], wheelL = [];
 const tl = new T.TextureLoader(), TEX = {};
 function tex(n) { const t = tl.load('tex/T_' + n + '.jpg'); t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = 8; if (n.endsWith('_C')) t.colorSpace = T.SRGBColorSpace; return t; }
 function surface(mat, name, metres, bump, tone) {
+  const soil = name === 'Grass' || name === 'Sand';
+  if (soil) TEX.Earth ??= [tex('Earth_C'), tex('Earth_N')];
   TEX[name] ??= [tex(name + '_C'), tex(name + '_N')];
   mat.onBeforeCompile = s => {
-    s.uniforms.tC = {value: TEX[name][0]}; s.uniforms.tN = {value: TEX[name][1]}; s.uniforms.uWet = WET; s.uniforms.uGrey = name === 'Rock' ? GREY : {value: 0};
+    s.uniforms.tC = {value: TEX[name][0]}; s.uniforms.tN = {value: TEX[name][1]}; s.uniforms.uWet = WET; if (soil) { s.uniforms.tE = {value: TEX.Earth[0]}; s.uniforms.tEN = {value: TEX.Earth[1]}; } s.uniforms.uGrey = name === 'Rock' ? GREY : {value: 0};
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float shade;varying float vS;varying vec3 vW,vG;').replace('#include <project_vertex>', '#include <project_vertex>\nvS=shade;vW=(modelMatrix*vec4(transformed,1.)).xyz;vG=normal;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-varying float vS;varying vec3 vW,vG;uniform sampler2D tC,tN;uniform float uWet,uGrey;${NOISE}
+varying float vS;varying vec3 vW,vG;uniform sampler2D tC,tN${soil ? ',tE,tEN' : ''};
+#define EARTH ${(metres / 3.15).toFixed(3)}
+uniform float uWet,uGrey;${NOISE}
 vec2 wuv(){vec3 a=abs(vG);return (a.y>.6?vW.xz:a.x>a.z?vW.zy:vW.xy)/${metres.toFixed(2)};}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
 vec2 q=wuv();float farK=smoothstep(12.,120.,distance(vW,cameraPosition));
 vec3 t1=mix(texture2D(tC,q).rgb,texture2D(tC,q.yx*.61+.37).rgb,.35+.4*farK);float macro=.62+.76*fbm(vec3(vW.x,0.,vW.z)*.07);t1=mix(t1,vec3(dot(t1,vec3(.3333))),uGrey);
-diffuseColor.rgb*=t1/${tone.toFixed(4)}*mix(1.,macro,.6);${name === 'Asphalt' ? 'diffuseColor.rgb*=1.-.62*vS;' : name === 'Grass' || name === 'Sand' ? 'float earth=smoothstep(.25,.75,vS+(t1.g/' + tone.toFixed(4) + '-1.)*.35);diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.105,.078,.050)*(.6+.4*t1.g/' + tone.toFixed(4) + '),earth*.85);' : 'diffuseColor.rgb*=1.-.4*vS;'}
+diffuseColor.rgb*=t1/${tone.toFixed(4)}*mix(1.,macro,.6);${name === 'Asphalt' ? 'diffuseColor.rgb*=1.-.62*vS;' : name === 'Grass' || name === 'Sand' ? 'float earth=smoothstep(.25,.75,vS+(t1.g/' + tone.toFixed(4) + '-1.)*.35);diffuseColor.rgb=mix(diffuseColor.rgb,mix(texture2D(tE,q*EARTH).rgb,texture2D(tE,q.yx*EARTH*.43+.2).rgb,.3+.4*farK),earth*.9);' : 'diffuseColor.rgb*=1.-.4*vS;'}
 float pool=uWet*smoothstep(.93,.995,abs(vG).y)*smoothstep(.50,.62,fbm(vW*.21)*.8+fbm(vW*.9)*.2);
 diffuseColor.rgb*=mix(1.,.55,uWet)*mix(1.,.5,pool);`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor*=1.-.22*vS;roughnessFactor=mix(roughnessFactor*mix(1.,.5,uWet),.04,pool);')
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-{vec3 m=texture2D(tN,q).xyz*2.-1.;m.xy*=${bump.toFixed(2)}*(1.-.85*farK)*(1.-pool);vec3 g=abs(vG);vec3 wt=g.y>.6?vec3(m.x,0.,m.y):g.x>g.z?vec3(0.,m.y,m.x):vec3(m.x,m.y,0.);normal=normalize(normal+(viewMatrix*vec4(wt,0.)).xyz);}`);
+{vec3 m=texture2D(tN,q).xyz*2.-1.;${soil ? 'm=mix(m,texture2D(tEN,q*EARTH).xyz*2.-1.,earth);' : ''}m.y=-m.y;m.xy*=${bump.toFixed(2)}*(1.-.85*farK)*(1.-pool);vec3 g=abs(vG);vec3 wt=g.y>.6?vec3(m.x,0.,m.y):g.x>g.z?vec3(0.,m.y,m.x):vec3(m.x,m.y,0.);normal=normalize(normal+(viewMatrix*vec4(wt,0.)).xyz);}`);
   };
   mat.customProgramCacheKey = () => name + metres;
   return mat;
@@ -113,14 +118,15 @@ vP=vec3(0.);
       .replace('float faceDirection = gl_FrontFacing ? 1.0 : - 1.0;', 'float faceDirection = 1.0;').replace('#include <normal_fragment_begin>', T.ShaderChunk.normal_fragment_begin.replace('gl_FrontFacing ? 1.0 : - 1.0', '1.0'))
       .replace('#include <color_fragment>', `#include <color_fragment>
 float hue=n3(vP*.37),lit=n3(vP*1.9+3.);diffuseColor.rgb*=mix(vec3(1.04,1.,.66),vec3(.74,.98,.84),hue)*(${file === 'Needle' ? '1.25' : '.82'}+.45*lit)*(1.-.68*vS);`)
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance+=diffuseColor.rgb*(1.-vS)*.10;');
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance+=diffuseColor.rgb*(1.-vS)*.10;')
+      .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.specularColor=vec3(.015);material.specularF90=0.;');
   };
   mat.customProgramCacheKey = () => 'leaf' + file; return mat;
 }
 const mats = M.map((m, i) => {
   const o = new T.MeshStandardMaterial({color: m[0], roughness: m[1], metalness: m[2]});
   if (m[3]) { o.emissive.set(m[3]); o.emissiveIntensity = GLOW[i]; }
-  const S = {10: ['Asphalt', 1.6, .8, 0.0200], 13: ['Grass', 4, .9, 0.0482], 14: ['Sand', 3, .8, 0.2324], 37: ['Asphalt', 1.1, .7, 0.0200], 40: ['Concrete', 1.3, .35, 0.2248], 15: ['Concrete', 4, .6, 0.2248], 25: ['Concrete', 4, .6, 0.2248], 26: ['Sand', 5, .8, 0.2324], 27: ['Rock', 14, 1.2, 0.1038], 29: ['Concrete', 9, .3, 0.2248], 30: ['Concrete', 9, .3, 0.2248], 31: ['Concrete', 9, .3, 0.2248]}[i];
+  const S = {10: ['Asphalt', 1.6, .8, 0.0200], 13: ['Grass', 4, .9, 0.0482], 14: ['Sand', 3, .8, 0.2324], 37: ['Asphalt', 1.1, .7, 0.0200], 40: ['Concrete', 1.3, .35, 0.2248], 15: ['Concrete', 4, .6, 0.2248], 25: ['Concrete', 4, .6, 0.2248], 26: ['Sand', 5, .8, 0.2324], 27: ['Rock', 9, 1.0, 0.1038], 29: ['Concrete', 9, .3, 0.2248], 30: ['Concrete', 9, .3, 0.2248], 31: ['Concrete', 9, .3, 0.2248]}[i];
   if (S) surface(o, ...S); else if ([1, 2, 6, 7, 8, 9].includes(i)) grime(o); else if (i === 11 || i === 12) worn(o);
   if (i === 42) leafy(o, 'Leaf'); if (i === 43) leafy(o, 'Needle');
   if (i === 3) Object.assign(o, {transparent: true, opacity: .42, depthWrite: false});
@@ -225,6 +231,9 @@ function loadLevel(map, wet) {
     const flat = []; scene.traverse(o => { if (o.isSprite || o.material?.transparent || o === dome) flat.push(o); });
     const run = ao.overrideVisibility.bind(ao), back = ao.restoreVisibility.bind(ao); let seen = [];
     ao.overrideVisibility = () => { run(); seen = flat.map(o => o.visible); flat.forEach(o => o.visible = false); }; ao.restoreVisibility = () => { back(); flat.forEach((o, i) => o.visible = seen[i]); };
+    // The shading pass ignores transparency, so leaf cards would darken the sky as solid squares.
+    const hide = ao.overrideVisibility.bind(ao);
+    ao.overrideVisibility = () => { hide(); scene.traverse(o => { if (o.material === mats[42] || o.material === mats[43]) o.visible = false; }); };
     composer.addPass(ao); composer.addPass(new UnrealBloomPass(new T.Vector2(innerWidth / 2, innerHeight / 2), L.night ? .26 : .08, .4, .95)); composer.addPass(new OutputPass()); }
   size(); drawTrack();
 }

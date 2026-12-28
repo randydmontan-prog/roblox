@@ -2,6 +2,7 @@
 // Output is plain triangle lists grouped by material. Winding: cross(b-a, c-a) points
 // outward in component maths (the Unreal wrapper flips it to Unreal's convention).
 #pragma once
+#include "ApexBoulder.h"
 #include "ApexTrack.h"
 #include <functional>
 #include <map>
@@ -888,7 +889,7 @@ public:
 				return gx * gx + gy * gy > 16.0 && std::fabs(t.sample(c.x, c.y).lateral) > t.barrier() + 12 ? Mat::Rock : Mat::Sand;
 			}
 			return Mat::Grass;
-		});
+		}, false, t.info.theme == Theme::Desert ? 1 : 0); // finer where rock meets sand
 		return m;
 	}
 	void bounds(double margin, double& x0, double& y0, double& x1, double& y1) const
@@ -1086,23 +1087,20 @@ public:
 		return out;
 	}
 
-	/** Weathered boulder, a third of it below ground. */
+	/** Scanned boulder, turned and stretched so no two match. Its foot runs underground to suit slopes. */
 	static void boulder(Mesh& m, const Vec3& b, double r, Rng& g)
 	{
 		MeshPart& p = m[Mat::Rock];
-		const size_t from = p.v.size();
-		const double yaw = g.range(0, 6), sx = g.range(.9, 1.4), sy = g.range(.7, 1.0), sz = g.range(.55, .8), a = g.range(0, 9);
-		m.ellipsoid(Mat::Rock, Vec3(), {1, 1, 1}, 18);
-		Vec3 cut[7];
-		for (Vec3& c : cut) c = Vec3(g.range(-1, 1), g.range(-1, 1), g.range(-.3, 1)).norm();
-		for (size_t i = from; i < p.v.size(); ++i)
+		const double yaw = g.range(0, 2 * kPi), sx = r * g.range(1.1, 1.5), sy = r * g.range(1.0, 1.4), sz = r * g.range(.9, 1.35);
+		const double c = std::cos(yaw), s = std::sin(yaw);
+		const int from = int(p.v.size());
+		for (int i = 0; i < kBoulderVerts; ++i)
 		{
-			Vec3 v = p.v[i];
-			for (const Vec3& c : cut) { const double d = v.dot(c) - .74; if (d > 0) v += c * (-.88 * d); } // broken faces
-			v = v * (1 + .045 * std::sin(v.x * 7 + a) * std::sin(v.y * 6) + .03 * std::sin(v.z * 13 + a));
-			v = Vec3(v.x * sx, v.y * sy, v.z * sz) * r;
-			p.v[i] = b + Vec3(v.x * std::cos(yaw) - v.y * std::sin(yaw), v.x * std::sin(yaw) + v.y * std::cos(yaw), v.z + r * .12);
+			const double x = kBoulderV[i * 3] * .001 * sx, y = kBoulderV[i * 3 + 1] * .001 * sy, h = kBoulderV[i * 3 + 2] * .001;
+			const double z = h < .10 ? -.55 * r : (h - .16) * sz;
+			p.add(b + Vec3(x * c - y * s, x * s + y * c, z), x, y);
 		}
+		for (int i = 0; i < kBoulderTris; ++i) p.tri(from + kBoulderF[i * 3], from + kBoulderF[i * 3 + 1], from + kBoulderF[i * 3 + 2]);
 	}
 
 	/** Power line following the road; skips spans that would cross it. */

@@ -24,7 +24,7 @@ def import_textures():
             t.automated = t.replace_existing = t.save = True
             tasks.append(t)
     TOOLS.import_asset_tasks(tasks)
-    for name in ("Asphalt", "Grass", "Sand", "Rock", "Concrete"):
+    for name in ("Asphalt", "Grass", "Sand", "Rock", "Concrete", "Earth"):
         n = unreal.load_asset(f"{TEX}/T_{name}_N")
         n.set_editor_property("srgb", False)
         n.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_NORMALMAP)
@@ -158,6 +158,9 @@ def ground(name, metres, bump, rough, asphalt=False):
         eye = c
     size = g.node("Constant", r=metres * 100.0)
     tc, tn = g.texture(name), g.texture(name, True)
+    soil = name in ("Grass", "Sand")  # these wear through to bare earth
+    earth = {"E": g.texture("Earth")} if soil else {}
+    earth_n = {"EN": g.texture("Earth", True)} if soil else {}
     tint, shade, wet = g.vector("Color", 1, 1, 1), g.node("VertexColor"), g.scalar("Wetness", 0)
     # VertexColor's unnamed output is RGB; red carries tyre rubber on the racing line.
     water = g.hlsl(NOISE + """
@@ -172,19 +175,23 @@ t = lerp(t, dot(t, .3333), Grey);
     grey = "float g = t.g / max(.001, Texture2DSampleLevel(T, TSampler, .5, 12).g);"
     # Vertex red: tyre rubber on asphalt; bare, trodden earth on grass and sand; grime elsewhere.
     extra = "t *= 1.9 * (1 - .60 * S.r);" if asphalt else (
-        grey + "t = lerp(t, float3(.105, .078, .050) * (.6 + .4 * g), .85 * smoothstep(.25, .75, S.r + (g - 1) * .35));"
-        if name in ("Grass", "Sand") else "t *= 1 - .4 * S.r;")
+        grey + """
+float2 e = q * Size / 315.;
+float3 soil = lerp(Texture2DSample(E, ESampler, e).rgb, Texture2DSample(E, ESampler, e.yx * .43 + .2).rgb, .3 + .4 * far);
+t = lerp(t, soil, .9 * smoothstep(.25, .75, S.r + (g - 1) * .35));"""
+        if soil else "t *= 1 - .4 * S.r;")
     g.out(P.MP_BASE_COLOR, g.hlsl(NOISE + UV + base + extra + "return t * C * lerp(1, .52, saturate(W)) * lerp(1, .55, Pool);", 3,
-                                  T=tc, P=w, N=n, Eye=eye, Size=size, C=tint, S=shade, W=wet, Pool=water, Grey=g.scalar("Grey", 0)))
+                                  T=tc, P=w, N=n, Eye=eye, Size=size, C=tint, S=shade, W=wet, Pool=water, Grey=g.scalar("Grey", 0), **earth))
     g.out(P.MP_ROUGHNESS, g.hlsl(NOISE + "float r = R - .20 * S.r + (f.fbm(P * .02) - .5) * .10; r = lerp(r, r * .45, saturate(W)); return lerp(r, .03, Pool);", 1,
                                  P=w, R=g.node("Constant", r=rough), S=shade, W=wet, Pool=water))
     g.out(P.MP_SPECULAR, g.hlsl("return lerp(.35, .5, saturate(W));", 1, W=wet))
     g.m.set_editor_property("tangent_space_normal", False)
     g.out(P.MP_NORMAL, g.hlsl(UV + """
 float3 m = UnpackNormalMap(Texture2DSample(T, TSampler, q)).xyz;
+""" + ("m = lerp(m, UnpackNormalMap(Texture2DSample(EN, ENSampler, q * Size / 315.)).xyz, smoothstep(.25, .75, S.r));" if soil else "") + """
 m.xy *= B * (1 - .85 * far) * (1 - Pool);
 float3 o = a.z > .6 ? float3(m.xy, 0) : a.x > a.y ? float3(0, m.xy) : float3(m.x, 0, m.y);
-return normalize(N + o);""", 3, T=tn, P=w, N=n, Eye=eye, Size=size, B=g.node("Constant", r=bump), Pool=water))
+return normalize(N + o);""", 3, T=tn, P=w, N=n, Eye=eye, Size=size, B=g.node("Constant", r=bump), Pool=water, S=shade, **earth_n))
     g.done()
 
 
@@ -320,7 +327,7 @@ def run(with_bake=True):
     ground("Asphalt", 1.6, .8, .88, asphalt=True)
     ground("Grass", 4, .9, .92)
     ground("Sand", 4, .8, .95)
-    ground("Rock", 14, 1.2, .9)
+    ground("Rock", 9, 1.0, .9)
     ground("Concrete", 5, .5, .82)
     foliage()
     leaves("M_Leaf", "T_Leaf")
