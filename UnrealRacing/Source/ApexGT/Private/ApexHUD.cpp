@@ -68,7 +68,8 @@ void AApexHUD::DrawHUD()
 		Text(TEXT("Neon Redline"), Width / 2, 470, 72, White, EAlign::Center);
 		Text(TEXT("Building the circuit"), Width / 2, 570, 28, Dim, EAlign::Center);
 		break;
-	case AApexGameMode::EScreen::Menu: DrawMenu(*Game); break;
+	case AApexGameMode::EScreen::Menu:
+	case AApexGameMode::EScreen::Garage: DrawMenu(*Game); break;
 	case AApexGameMode::EScreen::Results: DrawResults(*Game); break;
 	case AApexGameMode::EScreen::Paused:
 		DrawDriving(*Game);
@@ -83,10 +84,12 @@ void AApexHUD::DrawHUD()
 void AApexHUD::DrawMenu(const AApexGameMode& Game)
 {
 	DrawRect(Panel, 0, 0, 760 * Scale, Canvas->ClipY);
-	Text(TEXT("Neon Redline"), 70, 56, 68, White);
+	const bool bGarage = Game.GetScreen() == AApexGameMode::EScreen::Garage;
+	Text(bGarage ? TEXT("Garage") : TEXT("Neon Redline"), 70, 56, 68, White);
+	if (bGarage) Text(UTF8_TO_TCHAR(apex::carModel(Game.GetLook().pick[apex::CarLook::Model]).blurb), 230, 154, 24, Dim);
 	Text(FString::Printf(TEXT("$%d"), Game.GetGarage().cash), 70, 148, 34, Teal);
 	double Y = 214;
-	for (int32 I = 0; I < AApexGameMode::RowCount; ++I)
+	for (int32 I = 0; I < Game.GetRowCount(); ++I)
 	{
 		FString Label, Value;
 		Game.DescribeRow(I, Label, Value);
@@ -94,6 +97,8 @@ void AApexHUD::DrawMenu(const AApexGameMode& Game)
 		if (bOn) DrawRect(FLinearColor(0.75f, 0.03f, 0.10f, 0.9f), 50 * Scale, (Y - 4) * Scale, 660 * Scale, 40 * Scale);
 		Text(Label, 70, Y, 26, bOn ? White : Dim);
 		Text(Value, 690, Y, 26, White, EAlign::Right);
+		const int32 Colour = bGarage && I < apex::CarLook::OptionCount ? apex::CarLook::swatch(I, Game.GetLook().pick[I]) : -1;
+		if (Colour >= 0) DrawRect(FLinearColor::FromSRGBColor(FColor(uint8(Colour >> 16), uint8(Colour >> 8), uint8(Colour))), 330 * Scale, (Y + 4) * Scale, 54 * Scale, 24 * Scale);
 		Y += 42;
 	}
 	Text(TEXT("Arrows or D-pad to choose, Enter or A to confirm"), 70, 1022, 20, Dim);

@@ -6,6 +6,7 @@
 #include "ApexGame.h"
 #include "ApexGameMode.generated.h"
 
+class AApexGarageRoom;
 class AApexWorld;
 class UApexSave;
 
@@ -16,8 +17,10 @@ class AApexGameMode : public AGameModeBase
 	GENERATED_BODY()
 
 public:
-	enum class EScreen : uint8 { Menu, Loading, Driving, Paused, Results };
-	enum EMenuRow : int32 { RowStart, RowMap, RowMode, RowLaps, RowOpponents, RowDifficulty, RowWeather, RowGears, RowHandling, RowPaint, RowUnits, RowGraphics, RowFps, RowUpgrades, RowCount = RowUpgrades + apex::Garage::PartCount };
+	enum class EScreen : uint8 { Menu, Garage, Loading, Driving, Paused, Results };
+	enum EMenuRow : int32 { RowStart, RowGarage, RowMap, RowMode, RowLaps, RowOpponents, RowDifficulty, RowWeather, RowGears, RowHandling, RowUnits, RowGraphics, RowFps, RowCount };
+	/** Garage rows: every look option, every upgrade, then back. */
+	enum : int32 { GarageUpgrades = apex::CarLook::OptionCount, GarageBack = GarageUpgrades + apex::Garage::PartCount, GarageRows };
 
 	AApexGameMode();
 	virtual void BeginPlay() override;
@@ -30,6 +33,8 @@ public:
 	bool UseMph() const;
 	bool ShowFps() const;
 	float GetBestLap() const;
+	int32 GetRowCount() const { return Screen == EScreen::Garage ? int32(GarageRows) : int32(RowCount); }
+	const apex::CarLook& GetLook() const { return Setup.look; }
 	void DescribeRow(int32 Index, FString& Label, FString& Value) const;
 
 private:
@@ -37,6 +42,9 @@ private:
 	void StartEvent(bool bMenu);
 	void SetFrozen(bool bFrozen);
 	void MenuInput(const APlayerController* PC);
+	void GarageInput(const APlayerController* PC);
+	void OpenGarage(bool bOpen);
+	void DescribeGarageRow(int32 Index, FString& Label, FString& Value) const;
 	void Change(int32 Step);
 	apex::DriverInput ReadDriver(const APlayerController* PC);
 	void FinishEvent();
@@ -48,6 +56,7 @@ private:
 	apex::EventSetup Setup;
 
 	UPROPERTY() TObjectPtr<AApexWorld> World;
+	UPROPERTY() TObjectPtr<AApexGarageRoom> GarageRoom;
 	UPROPERTY() TArray<TObjectPtr<AApexCar>> Cars;
 	UPROPERTY() FApexCarMeshes Meshes;
 	UPROPERTY() TObjectPtr<UApexSave> Profile;

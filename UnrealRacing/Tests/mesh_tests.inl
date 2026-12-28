@@ -34,18 +34,57 @@ static void dump(std::ofstream& o, uint32_t group, const Mesh& m)
 static void carMeshTests()
 {
 	puts("\n-- car geometry");
-	VehicleParams vp;
+	const VehicleParams vp;
 	std::ofstream o("car.bin", std::ios::binary);
-	const Mesh body = CarMesh::body(vp), wr = CarMesh::wheel(vp, false), wl = CarMesh::wheel(vp, true);
-	audit("car body", body, 20000, 260000); audit("wheel", wr, 2000, 12000);
-	within("tyre faces outward (volume > 0)", signedVolume(wr, Mat::Rubber), 0.01, 0.2);
-	within("mirrored tyre faces outward", signedVolume(wl, Mat::Rubber), 0.01, 0.2);
+	dump(o, 0, CarMesh::body(vp)); dump(o, 1, CarMesh::wheel(vp, false)); dump(o, 2, CarMesh::wheel(vp, true));
+	for (int c = 0; c < kCarModels; ++c)
 	{
-		Mesh in; CarMesh::cockpit(in, 0); double out = -1;
-		for (const MeshPart& p : in.part) for (const Vec3& v : p.v) out = std::max(out, v.z - CarMesh::shellTop(v.x, v.y));
+		printf("   %s\n", carModel(c).name);
+		const Mesh body = CarMesh::body(vp, c); const CarMesh::Shape& s = CarMesh::shape(c);
+		audit("car body", body, 20000, 260000);
+		Mesh in; CarMesh::cockpit(in, 0, c); double out = -1;
+		for (const MeshPart& p : in.part) for (const Vec3& v : p.v) out = std::max(out, v.z - CarMesh::shellTop(c, v.x, v.y));
 		within("cabin parts through the roof (m)", out, -1, -0.004);
+		// The painted nose and tail must end where the shape says, or the bumper has come away.
+		double nose = -9, tail = 9; for (const Vec3& v : body.part[int(Mat::Paint)].v) { nose = std::max(nose, v.x); tail = std::min(tail, v.x); }
+		within("nose ends at its plan (m)", nose - s.nose, 0, .05); within("tail ends at its plan (m)", s.tail - tail, 0, .05);
+		for (int k = 1; k < CarLook::choices(CarLook::Wing); ++k) audit("rear wing", CarMesh::wing(vp, c, k), 20, 2000);
+		for (int k = 1; k < CarLook::choices(CarLook::Kit); ++k) audit("body kit", CarMesh::kit(vp, c, k), 100, 8000);
 	}
-	dump(o, 0, body); dump(o, 1, wr); dump(o, 2, wl);
+	within("no wing, no kit", double(CarMesh::wing(vp, 0, 0).triangles() + CarMesh::kit(vp, 0, 0).triangles()), 0, 0);
+	for (int k = 0; k < CarLook::choices(CarLook::Wheels); ++k)
+	{
+		const Mesh wr = CarMesh::wheel(vp, false, k), wl = CarMesh::wheel(vp, true, k);
+		audit("wheel", wr, 2000, 12000);
+		within("tyre faces outward (volume > 0)", signedVolume(wr, Mat::Rubber), 0.01, 0.2);
+		within("mirrored tyre faces outward", signedVolume(wl, Mat::Rubber), 0.01, 0.2);
+	}
+	audit("brake caliper", CarMesh::caliper(false), 100, 2000);
+	const Mesh room = Showroom::room(); audit("garage", room, 10000, 90000);
+	{
+		// Nothing in the garage may stand where the car turns or the camera orbits.
+		int bad = 0; for (const MeshPart& p : room.part) for (const Vec3& v : p.v) if (v.z > .05 && v.z < 2.2 && std::hypot(v.x, v.y) < 3.4) ++bad;
+		within("garage: clear space around the turntable", bad, 0, 0);
+	}
+}
+
+/** Every option must have a name, and every car on sale must be quick, distinct and drivable. */
+static void garageTests()
+{
+	puts("\n-- cars and customisation");
+	int nameless = 0, total = 0;
+	for (int o = 0; o < CarLook::OptionCount; ++o) for (int c = 0; c < CarLook::choices(o); ++c) { ++total; const char* n = CarLook::choiceName(o, c); if (!n || !*n || !*CarLook::optionName(o)) ++nameless; }
+	within("choices on offer", total, 60, 200); within("choices without a name", nameless, 0, 0);
+	CarLook l; l.set(CarLook::Paint, -1); within("options wrap round", l[CarLook::Paint], 11, 11);
+	double quick = 99, slow = 0;
+	for (int c = 0; c < kCarModels; ++c)
+	{
+		Vehicle v; Garage().apply(v, true, c); v.placeAt({0, 0, 0}, {1, 0, 0}, {0, 0, 1}); flatGround(v); v.input.throttle = 1; int i = 0;
+		while (v.speedKmh() < 200 && i < 3000) { v.advance(1 / 60.0); ++i; }
+		const double t = i / 60.0; quick = std::min(quick, t); slow = std::max(slow, t);
+		printf("   %-12s 0-200 in %.1f s\n", carModel(c).name, t);
+	}
+	within("slowest car: 0-200 (s)", slow, 5, 14); within("spread between cars (s)", slow - quick, .8, 5);
 }
 
 static void circuitMeshTests(const Track& t, int id)

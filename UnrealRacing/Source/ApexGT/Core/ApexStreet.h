@@ -2,6 +2,7 @@
 // heat, cash and garage upgrades. Pure rules and AI; no Unreal types.
 #pragma once
 #include "ApexDriver.h"
+#include "ApexGarage.h"
 
 namespace apex
 {
@@ -20,44 +21,6 @@ inline const char* modeBlurb(GameMode m)
 									"Just you and the clock."};
 	return n[int(m)];
 }
-
-/** Upgrade levels 0..3 bought with cash. */
-struct Garage
-{
-	enum Part { Engine, Tyres, Nitrous, Brakes, Weight, PartCount };
-	int level[PartCount] = {0, 0, 0, 0, 0};
-	int cash = 0;
-
-	static const char* partName(int p)
-	{
-		static const char* const n[] = {"ENGINE", "TYRES", "NITROUS", "BRAKES", "WEIGHT"};
-		return n[p];
-	}
-	int price(int p) const
-	{
-		static const int base[] = {4000, 3500, 2500, 2000, 3000};
-		return level[p] >= 3 ? 0 : base[p] * (level[p] + 1) * (level[p] + 1);
-	}
-	bool buy(int p)
-	{
-		if (p < 0 || p >= PartCount || level[p] >= 3 || cash < price(p)) return false;
-		cash -= price(p);
-		++level[p];
-		return true;
-	}
-	/** Apply to a freshly constructed car. Arcade handling adds grip and holdable drifts. */
-	void apply(Vehicle& v, bool arcade) const
-	{
-		v.enginePower = 1.0 + 0.07 * level[Engine];
-		v.gripScale = (1.0 + 0.035 * level[Tyres]) * (arcade ? 1.10 : 1.0);
-		v.p.nitroTorque *= 1.0 + 0.15 * level[Nitrous];
-		v.p.nitroSeconds *= 1.0 + 0.25 * level[Nitrous];
-		v.p.front.brakeTorque *= 1.0 + 0.05 * level[Brakes];
-		v.p.rear.brakeTorque *= 1.0 + 0.05 * level[Brakes];
-		v.p.mass -= 30.0 * level[Weight];
-		v.driftAssist = arcade;
-	}
-};
 
 /** Points for style, which also trickle nitrous back into the tank. */
 struct StyleScore

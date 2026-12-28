@@ -3,6 +3,7 @@
 #include "../Source/ApexGT/Core/ApexGame.h"
 #include "../Source/ApexGT/Core/ApexSynth.h"
 #include "../Source/ApexGT/Core/ApexMesh.h"
+#include "../Source/ApexGT/Core/ApexShowroom.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -433,7 +434,7 @@ int main(int argc, char** argv)
 	if (all || !strcmp(argv[1], "core"))
 	{
 		const Track t = Track::apexRidge();
-		tyreTests(); carTests(); rulesTests(t); streetTests(t); synthTests(); carMeshTests();
+		tyreTests(); carTests(); rulesTests(t); streetTests(t); synthTests(); carMeshTests(); garageTests();
 	}
 	for (int i = 0; i < Track::kMapCount; ++i)
 		if (all || (argc > 2 && !strcmp(argv[1], "map") && atoi(argv[2]) == i))

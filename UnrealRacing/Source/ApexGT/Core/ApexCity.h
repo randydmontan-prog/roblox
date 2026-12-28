@@ -74,9 +74,13 @@ struct CityKit
 	{
 		MeshPart& p = m[k];
 		const int base = int(p.v.size()), rows = int(c.size());
+		Vec3 was = (c[1] - c[0]).norm();
 		for (int i = 0; i < rows; ++i)
 		{
-			const Vec3 d = (c[size_t(std::min(i + 1, rows - 1))] - c[size_t(std::max(i - 1, 0))]).norm();
+			const Vec3 step = c[size_t(std::min(i + 1, rows - 1))] - c[size_t(std::max(i - 1, 0))];
+			// Caps repeat a point and lips turn back on themselves: keep the ring facing the way it was.
+			const Vec3 d = step.len() < 1e-9 ? was : step.dot(was) < 0 ? step.norm() * -1 : step.norm();
+			was = d;
 			const Vec3 x = (std::fabs(d.z) > .7 ? Vec3(1, 0, 0) - d * d.x : Vec3(0, 0, 1) - d * d.z).norm(), y = d.cross(x);
 			for (int j = 0; j <= seg; ++j) { const double a = 2 * kPi * j / seg; p.add(c[size_t(i)] + (x * std::cos(a) + y * std::sin(a)) * r[size_t(i)], double(j) / seg, i); }
 		}
@@ -86,6 +90,8 @@ struct CityKit
 			p.tri(q, q + 1, q + seg + 1); p.tri(q + 1, q + seg + 2, q + seg + 1);
 		}
 	}
+	/** Flat disc facing `n`. */
+	static void disc(Mesh& m, Mat k, const Vec3& c, const Vec3& n, double r, int seg) { tube(m, k, {c - n * .0005, c}, {r, 0}, seg); }
 	/** Upright round post, closed on top. */
 	static void post(Mesh& m, Mat k, const Vec3& b, double r0, double r1, double h, int seg) { tube(m, k, {b, b + Vec3(0, 0, h), b + Vec3(0, 0, h)}, {r0, r1, 0}, seg); }
 

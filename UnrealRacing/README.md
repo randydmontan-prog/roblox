@@ -1,6 +1,6 @@
 # Neon Redline
 
-An original street racer for Unreal Engine 5.9: three circuits, four event types, police, nitrous, drift scoring and upgrades.
+An original street racer for Unreal Engine 5.9: three circuits, seven original cars, a customisation garage, four event types, police, nitrous, drift scoring and upgrades.
 
 **Status:** the simulation, AI, rules and geometry are tested. The Unreal layer is written but has never been compiled in Unreal, so expect some fixes on the first build. See `Vault/Verification.md`.
 

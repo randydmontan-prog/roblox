@@ -15,8 +15,53 @@ using namespace ApexBridge;
 
 namespace
 {
-	const TCHAR* const PaintHex[] = {TEXT("D42A17"), TEXT("1450B8"), TEXT("E8AE08"), TEXT("0C7D4C"), TEXT("DC5E12"), TEXT("23272E"), TEXT("6C249C"), TEXT("DADEE2")};
-	constexpr int32 PaintCount = UE_ARRAY_COUNT(PaintHex);
+	/** Roughness, metallic and clear coat for apex::CarLook::Finish. */
+	const float Finishes[5][3] = {{0.28f, 0.50f, 1.f}, {0.36f, 0.f, 1.f}, {0.24f, 0.70f, 1.f}, {0.46f, 0.35f, 0.25f}, {0.72f, 0.f, 0.f}};
+
+	FLinearColor Swatch(int32 Option, const apex::CarLook& Look)
+	{
+		const int32 C = apex::CarLook::swatch(Option, Look.pick[Option]);
+		return FLinearColor::FromSRGBColor(FColor(uint8(C >> 16), uint8(C >> 8), uint8(C)));
+	}
+}
+
+FString FApexCarMeshes::PartName(EPart Part, int32 Kind, int32 Variant)
+{
+	switch (Part)
+	{
+	case EPart::Body: return FString::Printf(TEXT("CarBody%d"), Kind);
+	case EPart::Wing: return FString::Printf(TEXT("CarWing%d_%d"), Kind, Variant);
+	case EPart::Kit: return FString::Printf(TEXT("CarKit%d_%d"), Kind, Variant);
+	case EPart::Wheel: return FString::Printf(TEXT("Wheel%d_%d"), Kind, Variant);
+	default: return FString::Printf(TEXT("CarCaliper%d"), Variant);
+	}
+}
+
+apex::Mesh FApexCarMeshes::Build(EPart Part, int32 Kind, int32 Variant)
+{
+	const apex::VehicleParams P;
+	switch (Part)
+	{
+	case EPart::Body: return apex::CarMesh::body(P, Kind);
+	case EPart::Wing: return apex::CarMesh::wing(P, Kind, Variant);
+	case EPart::Kit: return apex::CarMesh::kit(P, Kind, Variant);
+	case EPart::Wheel: return apex::CarMesh::wheel(P, Variant != 0, Kind);
+	default: return apex::CarMesh::caliper(Variant != 0);
+	}
+}
+
+UStaticMesh* FApexCarMeshes::Get(UObject* Outer, EPart Part, int32 Kind, int32 Variant, TArray<apex::Mat>& OutKinds)
+{
+	OutKinds.Reset();
+	if ((Part == EPart::Wing || Part == EPart::Kit) && Variant == 0) return nullptr;
+	const int32 Key = int32(Part) * 10000 + Kind * 100 + Variant;
+	for (int32 I = 0; I < Keys.Num(); ++I)
+		if (Keys[I] == Key) { OutKinds = Slots[I]; return Loaded[I]; }
+	UStaticMesh* Mesh = SharedMesh(Outer, PartName(Part, Kind, Variant), [=] { return Build(Part, Kind, Variant); }, OutKinds);
+	Keys.Add(Key);
+	Loaded.Add(Mesh);
+	Slots.Add(OutKinds);
+	return Mesh;
 }
 
 AApexCar::AApexCar()
@@ -46,10 +91,16 @@ AApexCar::AApexCar()
 		return C;
 	};
 	BodyMesh = MakeMesh(TEXT("Body"));
+	WingMesh = MakeMesh(TEXT("Wing"));
+	KitMesh = MakeMesh(TEXT("Kit"));
 	Wheels.Add(MakeMesh(TEXT("WheelFL")));
 	Wheels.Add(MakeMesh(TEXT("WheelFR")));
 	Wheels.Add(MakeMesh(TEXT("WheelRL")));
 	Wheels.Add(MakeMesh(TEXT("WheelRR")));
+	Calipers.Add(MakeMesh(TEXT("CaliperFL")));
+	Calipers.Add(MakeMesh(TEXT("CaliperFR")));
+	Calipers.Add(MakeMesh(TEXT("CaliperRL")));
+	Calipers.Add(MakeMesh(TEXT("CaliperRR")));
 	Flame = MakeMesh(TEXT("Flame"));
 	Flame->SetCastShadow(false);
 	Flame->SetVisibility(false);
@@ -77,6 +128,13 @@ AApexCar::AApexCar()
 	NitroLight->SetCastShadows(false);
 	NitroLight->SetIntensity(0.f);
 
+	GlowLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("GlowLight"));
+	GlowLight->SetupAttachment(Chassis);
+	GlowLight->SetRelativeLocation(FVector(0, 0, -30));
+	GlowLight->SetAttenuationRadius(320.f);
+	GlowLight->SetCastShadows(false);
+	GlowLight->SetIntensity(0.f);
+
 	for (int32 I = 0; I < 2; ++I)
 	{
 		UPointLightComponent* B = CreateDefaultSubobject<UPointLightComponent>(I ? TEXT("BeaconBlue") : TEXT("BeaconRed"));
@@ -99,29 +157,13 @@ void AApexCar::BeginPlay()
 	Chassis->OnComponentHit.AddDynamic(this, &AApexCar::OnBodyHit);
 }
 
-void AApexCar::Setup(const FApexCarMeshes& Meshes, const apex::CarSlot& Slot, int32 PaintIndex, bool bNight, bool bFirstPersonOwner)
+void AApexCar::Setup(FApexCarMeshes& Meshes, const apex::CarSlot& Slot, bool bNight, bool bFirstPersonOwner)
 {
 	bPlayer = bFirstPersonOwner;
 	bPolice = Slot.police;
 	MassKg = float(Slot.v.p.mass);
 
-	BodyMesh->SetStaticMesh(Meshes.Body);
-	for (int32 I = 0; I < Meshes.BodyKinds.Num(); ++I)
-	{
-		const apex::Mat Kind = Meshes.BodyKinds[I];
-		UMaterialInstanceDynamic* M = MakeMaterial(this, Kind);
-		if (Kind == apex::Mat::Paint) PaintMaterial = M;
-		if (Kind == apex::Mat::Accent && bPolice)
-			M->SetVectorParameterValue(TEXT("Color"), FLinearColor::FromSRGBColor(FColor::FromHex(TEXT("12337A"))));
-		if (Kind == apex::Mat::TailLight) TailLight = M;
-		BodyMesh->SetMaterial(I, M);
-	}
-	SetPaint(PaintIndex);
-	for (int32 W = 0; W < 4; ++W)
-	{
-		Wheels[W]->SetStaticMesh((W & 1) ? Meshes.WheelRight : Meshes.WheelLeft);
-		for (int32 I = 0; I < Meshes.WheelKinds.Num(); ++I) Wheels[W]->SetMaterial(I, MakeMaterial(this, Meshes.WheelKinds[I]));
-	}
+	ApplyLook(Meshes, Slot.look);
 	if (UStaticMesh* Cone = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cone.Cone")))
 	{
 		Flame->SetStaticMesh(Cone);
@@ -143,9 +185,64 @@ void AApexCar::Setup(const FApexCarMeshes& Meshes, const apex::CarSlot& Slot, in
 	SetCarActive(Slot.active);
 }
 
-void AApexCar::SetPaint(int32 PaintIndex)
+void AApexCar::ApplyLook(FApexCarMeshes& Meshes, const apex::CarLook& Look)
 {
-	if (PaintMaterial) PaintMaterial->SetVectorParameterValue(TEXT("Color"), FLinearColor::FromSRGBColor(FColor::FromHex(bPolice ? TEXT("EEF1F4") : PaintHex[PaintIndex % PaintCount])));
+	using EPart = FApexCarMeshes::EPart;
+	using CL = apex::CarLook;
+	const FLinearColor Paint = Swatch(CL::Paint, Look), Second = Swatch(CL::LiveryPaint, Look);
+	const float* Finish = Finishes[Look.pick[CL::Finish]];
+	const int32 Livery = Look.pick[CL::Livery], Model = Look.pick[CL::Model];
+	TailLight = nullptr;
+
+	// One material per kind, shared by all of this car's parts.
+	TArray<TObjectPtr<UMaterialInstanceDynamic>> Made;
+	Made.SetNumZeroed(apex::kMatCount);
+	auto Material = [&](apex::Mat Kind) -> UMaterialInstanceDynamic* {
+		if (Kind == apex::Mat::Hood && Look.pick[CL::Bonnet] == 1) Kind = apex::Mat::Carbon;
+		if (UMaterialInstanceDynamic* Have = Made[int32(Kind)]) return Have;
+		UMaterialInstanceDynamic* M = MakeMaterial(this, Kind);
+		Made[int32(Kind)] = M;
+		const bool bStripe = Kind == apex::Mat::Stripe, bSash = Kind == apex::Mat::Sash;
+		if (Kind == apex::Mat::Paint || Kind == apex::Mat::Hood || bStripe || bSash)
+		{
+			M->SetVectorParameterValue(TEXT("Color"), (bStripe && (Livery & 1)) || (bSash && (Livery & 2)) ? Second : Paint);
+			M->SetScalarParameterValue(TEXT("Roughness"), Finish[0]);
+			M->SetScalarParameterValue(TEXT("Metallic"), Finish[1]);
+			M->SetScalarParameterValue(TEXT("Coat"), Finish[2]);
+		}
+		if (Kind == apex::Mat::Rim) M->SetVectorParameterValue(TEXT("Color"), Swatch(CL::WheelPaint, Look));
+		if (Kind == apex::Mat::Caliper) M->SetVectorParameterValue(TEXT("Color"), Swatch(CL::Caliper, Look));
+		if (Kind == apex::Mat::Glass) M->SetScalarParameterValue(TEXT("Tint"), 0.28f + 0.26f * Look.pick[CL::Tint]);
+		if (Kind == apex::Mat::Accent && bPolice) M->SetVectorParameterValue(TEXT("Color"), FLinearColor::FromSRGBColor(FColor::FromHex(TEXT("12337A"))));
+		if (Kind == apex::Mat::TailLight) TailLight = M;
+		return M;
+	};
+	auto Dress = [&](UStaticMeshComponent* Target, EPart Part, int32 Kind, int32 Variant) {
+		TArray<apex::Mat> Kinds;
+		UStaticMesh* Mesh = Meshes.Get(GetWorld(), Part, Kind, Variant, Kinds);
+		Target->SetStaticMesh(Mesh);
+		Target->SetVisibility(Mesh != nullptr);
+		for (int32 I = 0; I < Kinds.Num(); ++I) Target->SetMaterial(I, Material(Kinds[I]));
+	};
+	Dress(BodyMesh, EPart::Body, Model, 0);
+	Dress(WingMesh, EPart::Wing, Model, Look.pick[CL::Wing]);
+	Dress(KitMesh, EPart::Kit, Model, Look.pick[CL::Kit]);
+	for (int32 W = 0; W < 4; ++W)
+	{
+		const int32 Left = (W & 1) ? 0 : 1;
+		Dress(Wheels[W], EPart::Wheel, Look.pick[CL::Wheels], Left);
+		Dress(Calipers[W], EPart::Caliper, 0, Left);
+	}
+	WheelOut = Look.pick[CL::Kit] == 2 ? 0.03f : 0.f;
+	GlowLight->SetLightColor(Swatch(CL::Glow, Look));
+	GlowLight->SetIntensity(Look.pick[CL::Glow] ? 1800.f : 0.f);
+}
+
+void AApexCar::ShowAt(const FVector& Where)
+{
+	Chassis->SetSimulatePhysics(false);
+	SetActorLocationAndRotation(Where, FQuat::Identity, false, nullptr, ETeleportType::TeleportPhysics);
+	bShowroom = true;
 }
 
 void AApexCar::SetFrozen(bool bFrozen, const apex::CarSlot& Slot)
@@ -221,7 +318,9 @@ void AApexCar::UpdateVisuals(const apex::CarSlot& Slot, float DeltaSeconds, floa
 		apex::Vec3 Hub = V.wheelAnchor(I);
 		Hub.z = W.hubDrop;
 		const FQuat Rotation = FQuat(FVector::ZAxisVector, W.steer) * FQuat(FVector::YAxisVector, W.spin);
+		Hub.y += (I & 1) ? WheelOut : -WheelOut;
 		Wheels[I]->SetRelativeLocationAndRotation(ToUE(Hub), Rotation);
+		Calipers[I]->SetRelativeLocationAndRotation(ToUE(Hub), FQuat(FVector::ZAxisVector, W.steer));
 		if (!W.contact) continue;
 		Squeal = FMath::Max(Squeal, apex::saturate((W.tire.saturation - 1.0) / 1.5) * apex::saturate(W.tire.slipSpeed / 6.0));
 		if (W.surface == apex::Surface::Kerb) Rumble = 0.6;

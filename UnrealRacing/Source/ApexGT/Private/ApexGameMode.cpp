@@ -1,6 +1,7 @@
 #include "ApexGameMode.h"
 
 #include "ApexBridge.h"
+#include "ApexGarageRoom.h"
 #include "ApexHUD.h"
 #include "ApexSave.h"
 #include "ApexWorld.h"
@@ -23,8 +24,6 @@
 namespace
 {
 	const TCHAR* const SaveSlot = TEXT("NeonRedline");
-	const TCHAR* const PaintNames[] = {TEXT("Ember red"), TEXT("Harbour blue"), TEXT("Signal yellow"), TEXT("Pine green"), TEXT("Burnt orange"), TEXT("Graphite"), TEXT("Violet"), TEXT("Silver")};
-	constexpr int32 PaintTotal = UE_ARRAY_COUNT(PaintNames);
 
 	bool Pressed(const APlayerController* PC, std::initializer_list<FKey> Keys)
 	{
@@ -58,6 +57,8 @@ void AApexGameMode::BeginPlay()
 	Setup.garage.cash = Profile->Cash;
 	for (int32 I = 0; I < apex::Garage::PartCount; ++I) Setup.garage.level[I] = FMath::Clamp(Profile->Upgrades[I], 0, 3);
 
+	for (int32 I = 0; I < apex::CarLook::OptionCount && I < Profile->Look.Num(); ++I) Setup.look.set(I, Profile->Look[I]);
+
 	bBenchmark = FParse::Param(FCommandLine::Get(), TEXT("ApexBenchmark"));
 	if (bBenchmark)
 	{
@@ -69,11 +70,6 @@ void AApexGameMode::BeginPlay()
 			if (IConsoleVariable* V = IConsoleManager::Get().FindConsoleVariable(Name)) V->Set(0.f, ECVF_SetByGameSetting);
 	}
 	ApplyGraphics();
-
-	const apex::VehicleParams Params;
-	Meshes.Body = ApexBridge::SharedMesh(this, TEXT("CarBody"), [&Params] { return apex::CarMesh::body(Params); }, Meshes.BodyKinds);
-	Meshes.WheelRight = ApexBridge::SharedMesh(this, TEXT("WheelRight"), [&Params] { return apex::CarMesh::wheel(Params, false); }, Meshes.WheelKinds);
-	Meshes.WheelLeft = ApexBridge::SharedMesh(this, TEXT("WheelLeft"), [&Params] { return apex::CarMesh::wheel(Params, true); }, Meshes.WheelKinds);
 }
 
 /**
@@ -128,7 +124,7 @@ void AApexGameMode::StartEvent(bool bMenu)
 	{
 		const apex::CarSlot& Slot = Session.cars[I];
 		AApexCar* Car = GetWorld()->SpawnActor<AApexCar>(AApexCar::StaticClass(), FTransform(ApexBridge::ToUE(Slot.v.body.rot), ApexBridge::ToUE(Slot.v.body.pos)), Spawn);
-		Car->Setup(Meshes, Slot, I == 0 ? Profile->Paint : Slot.paint + Profile->Paint, Session.track.info.night || Setup.wetness > 0.3, I == 0);
+		Car->Setup(Meshes, Slot, Session.track.info.night || Setup.wetness > 0.3, I == 0);
 		Cars.Add(Car);
 		SeenTeleports.Add(Slot.teleports);
 	}
@@ -191,7 +187,14 @@ void AApexGameMode::Tick(float DeltaSeconds)
 	if (Screen == EScreen::Menu)
 	{
 		MenuInput(PC);
+		if (Screen != EScreen::Menu) return;
 		for (int32 I = 0; I < Cars.Num(); ++I) Cars[I]->UpdateVisuals(Session.cars[I], DeltaSeconds, 0.f);
+		return;
+	}
+	if (Screen == EScreen::Garage)
+	{
+		GarageInput(PC);
+		Cars[0]->UpdateVisuals(Session.cars[0], DeltaSeconds, 0.f);
 		return;
 	}
 	auto Load = [this](bool bMenu) { bLoadIntoMenu = bMenu; LoadingFrames = 2; Screen = EScreen::Loading; };
@@ -306,6 +309,8 @@ void AApexGameMode::Save()
 {
 	Profile->Cash = Setup.garage.cash;
 	for (int32 I = 0; I < apex::Garage::PartCount; ++I) Profile->Upgrades[I] = Setup.garage.level[I];
+	Profile->Look.Reset();
+	for (int32 I = 0; I < apex::CarLook::OptionCount; ++I) Profile->Look.Add(Setup.look.pick[I]);
 	UGameplayStatics::SaveGameToSlot(Profile, SaveSlot, 0);
 }
 
@@ -317,7 +322,7 @@ void AApexGameMode::MenuInput(const APlayerController* PC)
 	if (Pressed(PC, {EKeys::Right, EKeys::D, EKeys::Gamepad_DPad_Right})) Change(1);
 	if (!Pressed(PC, {EKeys::Enter, EKeys::SpaceBar, EKeys::Gamepad_FaceButton_Bottom})) return;
 	if (Row == RowStart) { bLoadIntoMenu = false; LoadingFrames = 2; Screen = EScreen::Loading; }
-	else if (Row >= RowUpgrades) { if (Setup.garage.buy(Row - RowUpgrades)) Save(); }
+	else if (Row == RowGarage) OpenGarage(true);
 	else Change(1);
 }
 
@@ -333,11 +338,6 @@ void AApexGameMode::Change(int32 Step)
 	case RowWeather: Setup.wetness = Setup.wetness > 0.0 ? 0.0 : 0.8; break;
 	case RowGears: Setup.manualGears = !Setup.manualGears; break;
 	case RowHandling: Setup.arcade = !Setup.arcade; break;
-	case RowPaint:
-		Profile->Paint = Cycle(Profile->Paint, Step, PaintTotal);
-		Cars[0]->SetPaint(Profile->Paint);
-		Save();
-		break;
 	case RowGraphics: Profile->Graphics = Cycle(Profile->Graphics, Step, 3); ApplyGraphics(); Save(); break;
 	case RowFps: Profile->bShowFps = !Profile->bShowFps; Save(); break;
 	case RowUnits: Profile->bMph = !Profile->bMph; Save(); break;
@@ -348,9 +348,11 @@ void AApexGameMode::Change(int32 Step)
 void AApexGameMode::DescribeRow(int32 Index, FString& Label, FString& Value) const
 {
 	Value.Reset();
+	if (Screen == EScreen::Garage) { DescribeGarageRow(Index, Label, Value); return; }
 	switch (Index)
 	{
 	case RowStart: Label = TEXT("Start event"); break;
+	case RowGarage: Label = TEXT("Garage"); Value = UTF8_TO_TCHAR(apex::carModel(Setup.look.pick[apex::CarLook::Model]).name); break;
 	case RowMap: Label = TEXT("Map"); Value = UTF8_TO_TCHAR(apex::Track::make(Setup.map).info.name); break;
 	case RowMode: Label = TEXT("Event"); Value = UTF8_TO_TCHAR(apex::modeName(Setup.mode)); break;
 	case RowLaps: Label = TEXT("Laps"); Value = FString::FromInt(Setup.laps); break;
@@ -359,15 +361,60 @@ void AApexGameMode::DescribeRow(int32 Index, FString& Label, FString& Value) con
 	case RowWeather: Label = TEXT("Road"); Value = Setup.wetness > 0 ? TEXT("Wet") : TEXT("Dry"); break;
 	case RowGears: Label = TEXT("Gearbox"); Value = Setup.manualGears ? TEXT("Manual") : TEXT("Automatic"); break;
 	case RowHandling: Label = TEXT("Handling"); Value = Setup.arcade ? TEXT("Street") : TEXT("Simulation"); break;
-	case RowPaint: Label = TEXT("Paint"); Value = PaintNames[FMath::Clamp(Profile ? Profile->Paint : 0, 0, PaintTotal - 1)]; break;
 	case RowGraphics: Label = TEXT("Graphics"); Value = Profile && Profile->Graphics == 0 ? TEXT("Performance") : Profile && Profile->Graphics == 2 ? TEXT("Quality") : TEXT("Balanced"); break;
 	case RowFps: Label = TEXT("Frame rate readout"); Value = ShowFps() ? TEXT("On") : TEXT("Off"); break;
 	case RowUnits: Label = TEXT("Speed in"); Value = UseMph() ? TEXT("mph") : TEXT("km/h"); break;
-	default:
+	default: break;
+	}
+}
+
+void AApexGameMode::OpenGarage(bool bOpen)
+{
+	Row = bOpen ? 0 : int32(RowGarage);
+	Screen = bOpen ? EScreen::Garage : EScreen::Menu;
+	if (!bOpen)
 	{
-		const int32 Part = Index - RowUpgrades;
-		Label = FString::Printf(TEXT("Upgrade %s"), *FString(UTF8_TO_TCHAR(apex::Garage::partName(Part))).ToLower());
-		Value = Setup.garage.level[Part] >= 3 ? FString(TEXT("Level 3, full")) : FString::Printf(TEXT("Level %d, next $%d"), Setup.garage.level[Part], Setup.garage.price(Part));
+		Save();
+		// Rebuild the grid, so the new car stands on it with its own weight and power.
+		bLoadIntoMenu = true;
+		LoadingFrames = 2;
+		Screen = EScreen::Loading;
+		return;
 	}
+	if (!GarageRoom)
+	{
+		GarageRoom = GetWorld()->SpawnActor<AApexGarageRoom>();
+		GarageRoom->Build();
 	}
+	Cars[0]->ShowAt(AApexGarageRoom::CarSpot());
+}
+
+void AApexGameMode::GarageInput(const APlayerController* PC)
+{
+	if (Pressed(PC, {EKeys::Up, EKeys::W, EKeys::Gamepad_DPad_Up})) Row = Cycle(Row, -1, GarageRows);
+	if (Pressed(PC, {EKeys::Down, EKeys::S, EKeys::Gamepad_DPad_Down})) Row = Cycle(Row, 1, GarageRows);
+	const bool bConfirm = Pressed(PC, {EKeys::Enter, EKeys::SpaceBar, EKeys::Gamepad_FaceButton_Bottom});
+	if (Pressed(PC, {EKeys::Escape, EKeys::BackSpace, EKeys::Gamepad_FaceButton_Right}) || (bConfirm && Row == GarageBack)) { OpenGarage(false); return; }
+	const int32 Step = int32(bConfirm || Pressed(PC, {EKeys::Right, EKeys::D, EKeys::Gamepad_DPad_Right})) - int32(Pressed(PC, {EKeys::Left, EKeys::A, EKeys::Gamepad_DPad_Left}));
+	if (Row < GarageUpgrades && Step != 0)
+	{
+		Setup.look.set(Row, Setup.look.pick[Row] + Step);
+		Cars[0]->ApplyLook(Meshes, Setup.look);
+		Save();
+	}
+	else if (Row >= GarageUpgrades && Row < GarageBack && bConfirm && Setup.garage.buy(Row - GarageUpgrades)) Save();
+}
+
+void AApexGameMode::DescribeGarageRow(int32 Index, FString& Label, FString& Value) const
+{
+	if (Index == GarageBack) { Label = TEXT("Back to menu"); return; }
+	if (Index < GarageUpgrades)
+	{
+		Label = UTF8_TO_TCHAR(apex::CarLook::optionName(Index));
+		Value = UTF8_TO_TCHAR(apex::CarLook::choiceName(Index, Setup.look.pick[Index]));
+		return;
+	}
+	const int32 Part = Index - GarageUpgrades;
+	Label = FString::Printf(TEXT("Upgrade %s"), *FString(UTF8_TO_TCHAR(apex::Garage::partName(Part))).ToLower());
+	Value = Setup.garage.level[Part] >= 3 ? FString(TEXT("Level 3, full")) : FString::Printf(TEXT("Level %d, next $%d"), Setup.garage.level[Part], Setup.garage.price(Part));
 }

@@ -1,6 +1,8 @@
 #include "ApexWorld.h"
 
 #include "ApexBridge.h"
+#include "ApexCar.h"
+#include "ApexShowroom.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/DirectionalLightComponent.h"
@@ -394,10 +396,20 @@ TArray<FString> UApexBakeLibrary::BakeShared()
 {
 	TArray<FString> Out;
 #if WITH_EDITOR
-	const apex::VehicleParams Params;
-	Out.Add(BakeOne(SharedPath(TEXT("CarBody")), apex::CarMesh::body(Params), false));
-	Out.Add(BakeOne(SharedPath(TEXT("WheelRight")), apex::CarMesh::wheel(Params, false), false));
-	Out.Add(BakeOne(SharedPath(TEXT("WheelLeft")), apex::CarMesh::wheel(Params, true), false));
+	using EPart = FApexCarMeshes::EPart;
+	auto Part = [&Out](EPart P, int32 Kind, int32 Variant) { Out.Add(BakeOne(SharedPath(FApexCarMeshes::PartName(P, Kind, Variant)), FApexCarMeshes::Build(P, Kind, Variant), false)); };
+	for (int32 C = 0; C < apex::kCarModels; ++C)
+	{
+		Part(EPart::Body, C, 0);
+		for (int32 V = 1; V < apex::CarLook::choices(apex::CarLook::Wing); ++V) Part(EPart::Wing, C, V);
+		for (int32 V = 1; V < apex::CarLook::choices(apex::CarLook::Kit); ++V) Part(EPart::Kit, C, V);
+	}
+	for (int32 Side = 0; Side < 2; ++Side)
+	{
+		for (int32 K = 0; K < apex::CarLook::choices(apex::CarLook::Wheels); ++K) Part(EPart::Wheel, K, Side);
+		Part(EPart::Caliper, 0, Side);
+	}
+	Out.Add(BakeOne(SharedPath(TEXT("Garage")), apex::Showroom::room(), false));
 	for (int32 K = 0; K < apex::TrackMesh::kPlantKinds; ++K) Out.Add(BakeOne(SharedPath(FString::Printf(TEXT("Plant%d"), K)), apex::TrackMesh::plant(K), false));
 	for (int32 V = 0; V < 4; ++V) Out.Add(BakeOne(SharedPath(FString::Printf(TEXT("Tuft%d"), V)), apex::TrackMesh::grassTuft(5 + V), false));
 #endif

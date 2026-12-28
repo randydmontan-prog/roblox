@@ -75,6 +75,9 @@ namespace
 		{TEXT("M_City"), TEXT("FFFFFF"), 0.80f, 0.00f, TEXT("FFFFFF"), 4}, // Atlas
 		{TEXT("M_RoadPaint"), TEXT("C8901C"), 0.62f, 0.00f, nullptr, 0},   // YellowLine
 		{TEXT("M_RoadPaint"), TEXT("8A4A35"), 0.80f, 0.00f, nullptr, 0},   // BikeLane
+		{TEXT("M_Paint"), TEXT("E0341F"), 0.28f, 0.45f, nullptr, 0},       // Hood
+		{TEXT("M_Paint"), TEXT("E0341F"), 0.28f, 0.45f, nullptr, 0},       // Stripe
+		{TEXT("M_Paint"), TEXT("E0341F"), 0.28f, 0.45f, nullptr, 0},       // Sash
 	};
 	static_assert(UE_ARRAY_COUNT(Looks) == apex::kMatCount, "Every apex::Mat needs a look");
 

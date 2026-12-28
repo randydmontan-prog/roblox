@@ -10,6 +10,7 @@ const $ = id => document.getElementById(id);
 
 // Newest first. Updated as the Unreal project progresses.
 const LOG = [
+  ['Done', 'Garage with 13 kinds of customisation, upgrades and seven original cars inspired by real sports cars'],
   ['Done', 'Palmera Bay rebuilt: original street buildings, shops, trees, pavements and evening light'],
   ['Done', 'New original car body, wheels and pit complex'],
   ['Done', 'Scanned rock, boulders and bare earth from Poly Haven (CC0)'],
@@ -39,13 +40,15 @@ const M = [['#c01818', .28, .35], ['#f2f2f2', .3, .1], ['#111214', .5, .2], ['#0
   ['#4a4947', .93, 0], ['#e4e4e4', .7, 0], ['#b81414', .6, 0], ['#474f3a', 1, 0], ['#b8aa90', 1, 0], ['#a5a5a2', .9, 0], ['#a3a7aa', .5, .4], ['#33552a', 1, 0], ['#5f5245', 1, 0], ['#2456a6', .7, 0], ['#dcdedf', .7, 0], ['#17222e', .1, .5], ['#1450b4', .5, 0], ['#f0c020', .5, 0], ['#1a1a1a', .95, 0],
   ['#8d8583', .95, 0], ['#cdb89a', 1, 0], ['#8d7468', 1, 0], ['#0f3a56', .08, .2], ['#d3a591', .8, 0], ['#a8bdb0', .8, 0], ['#e2d4b6', .8, 0], ['#401028', .4, 0, '#ff2f92'], ['#08333a', .4, 0, '#22e0ff'], ['#443010', .4, 0, '#ffc070'], ['#4a3a22', .4, 0, '#ffb860'], ['#476b3a', .95, 0],
   ['#303134', .95, 0], ['#121315', .97, 0], ['#6b5a45', 1, 0], ['#75685a', .9, 0], ['#0d0e10', .85, 0], ['#ffffff', .75, 0], ['#ffffff', .8, 0], ['#5f7462', 1, 0],
-  ['#94857d', .9, 0], ['#b5a890', .8, 0], ['#8f8a81', .8, 0], ['#2a2a2a', .92, 0, '#ffffff'], ['#d09a2a', .6, 0], ['#70402f', .85, 0]];
+  ['#94857d', .9, 0], ['#b5a890', .8, 0], ['#8f8a81', .8, 0], ['#2a2a2a', .92, 0, '#ffffff'], ['#d09a2a', .6, 0], ['#70402f', .85, 0], ['#c01818', .28, .35], ['#c01818', .28, .35], ['#c01818', .28, .35]];
 const GLOW = {4: 1.6, 5: 1.4, 32: 2.4, 33: 2.2, 34: 3, 35: .7, 48: 1.15};
-const PAINT = ['#e0341f', '#1758c4', '#f0b90a', '#0f8a56', '#e8701a', '#3a3f49', '#7d2bb0', '#dfe3e6'];
 
 const coarse = matchMedia('(pointer:coarse)').matches;
 let C, renderer, scene, camera, composer, sun, cars = [], level = null, playing = false, cam = 0, pick = {map: 1, mode: 0};
-const body = [], wheelR = [], wheelL = [];
+// Car parts are built once by the C++ core and shared by every car that uses them.
+const parts = {}, part = (what, a = 0, b = 0) => parts[[what, a, b]] ??= readMesh(['part', what, a, b]);
+let OPT = {}; // option name -> index, read from the core so both always agree
+const hex = v => '#' + (v >>> 0).toString(16).padStart(6, '0');
 
 // Tiling photo-style textures (made by Tools/make_textures.py), mapped by world position
 // so every surface gets a consistent real-world scale. Two scales hide the repetition.
@@ -146,7 +149,7 @@ const mats = M.map((m, i) => {
 });
 
 function readMesh(which) {
-  let n = 1; if (which === 'tuft') C._buildTuft(); else if (Array.isArray(which)) C._buildPlant(...which); else n = C._buildMeshes(which);
+  let n = 1; if (which === 'tuft') C._buildTuft(); else if (which[0] === 'part') C._buildPart(...which.slice(1)); else if (Array.isArray(which)) C._buildPlant(...which); else n = C._buildTrack();
   const k = C._materials(), out = [];
   for (let c = 0; c < n; c++) for (let m = 0; m < k; m++) {
     const vc = C._vertexCount(c, m), ic = C._indexCount(c, m);
@@ -204,7 +207,6 @@ function initGraphics() {
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFSoftShadowMap;
   renderer.toneMapping = T.ACESFilmicToneMapping;
   camera = new T.PerspectiveCamera(62, 1, .15, 6000);
-  body.push(...readMesh(0)); wheelR.push(...readMesh(1)); wheelL.push(...readMesh(2));
   addEventListener('resize', size);
 }
 function size() {
@@ -227,7 +229,7 @@ function loadLevel(map, wet) {
   Object.assign(sun.shadow.camera, {left: -55, right: 55, top: 55, bottom: -55, near: 1, far: 500}); scene.add(sun, sun.target);
   renderer.toneMappingExposure = L.exp;
   WET.value = wet ? 1 : 0; GREY.value = map === 2 ? 0 : 1; mats[42].color.set(L.sky ? '#a89a7c' : '#ffffff'); mats[10].color.set(L.sky ? '#5a5349' : M[10][0]); mats[11].color.set(L.sky ? '#b9b2a4' : M[11][0]); mats[15].color.set(L.sky ? '#8c877e' : M[15][0]); mats[25].color.set(L.sky ? '#7d766c' : M[25][0]);
-  for (const [g, m] of readMesh(3)) { const o = new T.Mesh(g, mats[m]); o.receiveShadow = true; o.castShadow = ![10, 11, 13, 25, 26, 28].includes(m); o.userData.own = true; o.matrixAutoUpdate = false; scene.add(o); }
+  for (const [g, m] of readMesh('track')) { const o = new T.Mesh(g, mats[m]); o.receiveShadow = true; o.castShadow = ![10, 11, 13, 25, 26, 28].includes(m); o.userData.own = true; o.matrixAutoUpdate = false; scene.add(o); }
   if (L.night) { // pools of light under the street lamps
     let p = C._lamps(0) >> 2; const n = C.HEAPF32[p], a = C.HEAPF32.slice(p + 1, p + 1 + n * 3);
     const im = new T.InstancedMesh(new T.PlaneGeometry(24, 24).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({map: smokeTex, color: '#ffb066', transparent: true, opacity: L.sky ? .05 : .13, blending: T.AdditiveBlending, depthWrite: false, fog: false}), n), m4 = new T.Matrix4();
@@ -257,26 +259,46 @@ function loadLevel(map, wet) {
   cars = [];
   for (let i = 0, n = C._carCount(); i < n; i++) cars.push(makeCar(i));
   smoke = Array.from({length: 70}, () => { const s = new T.Sprite(new T.SpriteMaterial({map: smokeTex, color: L.night ? '#b79ab0' : '#ddd8d2', transparent: true, opacity: 0, depthWrite: false})); s.visible = false; scene.add(s); return s; });
+  makeComposer(L, dome);
+  size(); drawTrack();
+}
+
+function makeComposer(L, dome) {
   composer = null;
   if (!coarse) { composer = new EffectComposer(renderer, new T.WebGLRenderTarget(innerWidth, innerHeight, {type: T.HalfFloatType, samples: 4})); composer.addPass(new RenderPass(scene, camera)); ao = new GTAOPass(scene, camera, innerWidth, innerHeight); ao.updateGtaoMaterial({radius: .7, distanceExponent: 1.4, thickness: 1, scale: 1.1, samples: 12}); ao.blendIntensity = .9;
-    const flat = []; scene.traverse(o => { if (o.isSprite || o.material?.transparent || o === dome) flat.push(o); });
     const run = ao.overrideVisibility.bind(ao), back = ao.restoreVisibility.bind(ao); let seen = [];
-    ao.overrideVisibility = () => { run(); seen = flat.map(o => o.visible); flat.forEach(o => o.visible = false); }; ao.restoreVisibility = () => { back(); flat.forEach((o, i) => o.visible = seen[i]); };
+    ao.overrideVisibility = () => { run(); seen = []; scene.traverse(o => { if (o.isSprite || o.material?.transparent || o === dome) { seen.push([o, o.visible]); o.visible = false; } }); }; ao.restoreVisibility = () => { back(); for (const [o, v] of seen) o.visible = v; };
     // The shading pass ignores transparency, so leaf cards would darken the sky as solid squares.
     const hide = ao.overrideVisibility.bind(ao);
     ao.overrideVisibility = () => { hide(); scene.traverse(o => { if (o.material === mats[42] || o.material === mats[43]) o.visible = false; }); };
     composer.addPass(ao); composer.addPass(new UnrealBloomPass(new T.Vector2(innerWidth / 2, innerHeight / 2), L.night ? .20 : .08, .5, .95)); composer.addPass(new OutputPass()); if (L.sky) composer.addPass(new ShaderPass(LENS)); }
-  size(); drawTrack();
 }
 
+// Paint finishes: metallic, gloss, pearl, satin, matt.
+const FINISH = [{metalness: .5, roughness: .30, clearcoat: 1, clearcoatRoughness: .03, flake: true}, {metalness: 0, roughness: .42, clearcoat: 1, clearcoatRoughness: .02}, {metalness: .25, roughness: .34, clearcoat: 1, clearcoatRoughness: .03, iridescence: .85, iridescenceIOR: 1.7, iridescenceThicknessRange: [260, 260], flake: true},
+  {metalness: .35, roughness: .46, clearcoat: .25, clearcoatRoughness: .45}, {metalness: 0, roughness: .74, clearcoat: 0}];
+/** Everything visible on a car from its look: number per option. `env` is the live reflection, if any. */
+function dress(o, look, env, police) {
+  const L = n => look[OPT[n]], colour = n => hex(C._swatch(OPT[n], L(n))), own = {};
+  const {flake, ...f} = FINISH[L('Finish')], coat = c => grime(new T.MeshPhysicalMaterial({color: c, ...f}), flake);
+  const paint = coat(colour('Paint')), second = coat(colour('Stripe colour')), stripes = L('Stripes');
+  Object.assign(own, {0: paint, 5: mats[5].clone(), 51: L('Bonnet') ? mats[2] : paint, 52: stripes & 1 ? second : paint, 53: stripes & 2 ? second : paint});
+  own[5].emissive.set('#ff0a06'); own[3] = mats[3].clone(); own[3].opacity = [.30, .55, .86][L('Window tint')];
+  own[6] = grime(new T.MeshStandardMaterial({color: colour('Wheel colour'), roughness: .3, metalness: L('Wheel colour') === 4 ? .1 : .75}));
+  own[9] = grime(new T.MeshPhysicalMaterial({color: colour('Brake calipers'), roughness: .4, clearcoat: .8})); own[1] = police ? mats[22] : mats[1].clone();
+  if (env) for (const m of [paint, second, own[3], own[1]]) { m.envMap = env; m.envMapIntensity = 1; }
+  const put = (to, list, skip) => { for (const [g, m] of list) { const k = new T.Mesh(g, m === 6 && skip ? mats[6] : own[m] || mats[m]); k.castShadow = true; k.receiveShadow = true; to.add(k); } };
+  const model = L('Car'), wide = L('Body kit') === 2 ? .03 : 0;
+  put(o, part(0, model), true); if (L('Rear wing')) put(o, part(1, model, L('Rear wing'))); if (L('Body kit')) put(o, part(2, model, L('Body kit')));
+  const wheels = [0, 1, 2, 3].map(w => { const h = new T.Group(), sp = new T.Group(), left = w & 1 ? 0 : 1; put(sp, part(3, L('Wheels'), left)); put(h, part(4, 0, left)); h.add(sp); o.add(h); h.position.set(w < 2 ? 1.444 : -1.206, -.095, (w & 1 ? 1 : -1) * (.83 + wide)); return [h, sp]; });
+  if (L('Underglow')) { const g = new T.Mesh(new T.PlaneGeometry(5.6, 3.0).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({map: smokeTex, color: colour('Underglow'), transparent: true, opacity: .75, blending: T.AdditiveBlending, depthWrite: false, fog: false})); g.position.y = -.40; o.add(g); }
+  return {wheels, tail: own[5]};
+}
+const lookOf = i => Array.from({length: C._optionCount()}, (_, k) => C._getLook(i, k));
+
 function makeCar(i) {
-  const o = new T.Group(), police = readCar(i).police, tail = mats[5].clone();
-  const paint = new T.MeshPhysicalMaterial({color: police ? '#f1f3f5' : PAINT[i % 8], roughness: .32, metalness: .4, clearcoat: 1, clearcoatRoughness: .035}); grime(paint, true);
-  const own = {0: paint, 5: tail};
-  if (i === 0 && probe) { const glass = mats[3].clone(), trim = grime(mats[1].clone()); for (const m of [paint, glass, trim]) { m.envMap = probe.renderTarget.texture; m.envMapIntensity = 1; } own[3] = glass; own[1] = trim; } if (police) own[1] = mats[22];
-  for (const [g, m] of body) { const k = new T.Mesh(g, own[m] || mats[m]); k.castShadow = true; o.add(k); }
-  const wheels = [0, 1, 2, 3].map(w => { const h = new T.Group(), sp = new T.Group(); for (const [g, m] of (w & 1 ? wheelR : wheelL)) { const k = new T.Mesh(g, mats[m]); k.castShadow = true; sp.add(k); } h.add(sp); o.add(h); h.position.set(w < 2 ? 1.444 : -1.206, 0, w & 1 ? .83 : -.83); return [h, sp]; });
-  const flame = new T.Sprite(new T.SpriteMaterial({map: smokeTex, color: '#59c8ff', blending: T.AdditiveBlending, depthWrite: false})); flame.position.set(-2.65, -.02, 0); flame.scale.set(.34, .16, 1); o.add(flame);
+  const o = new T.Group(), police = readCar(i).police, {wheels, tail} = dress(o, lookOf(i), i === 0 && probe ? probe.renderTarget.texture : null, police);
+  const flame = new T.Sprite(new T.SpriteMaterial({map: smokeTex, color: '#59c8ff', blending: T.AdditiveBlending, depthWrite: false})); flame.position.set(-2.55, -.02, 0); flame.scale.set(.34, .16, 1); o.add(flame);
   const bar = [];
   if (police) for (const [z, c] of [[-.3, '#ff2030'], [.3, '#2060ff']]) { const b = new T.Mesh(new T.BoxGeometry(.18, .1, .5), new T.MeshStandardMaterial({color: '#222', emissive: c})); b.position.set(-.35, .86, z); o.add(b); bar.push(b.material); }
   if (i === 0 && level.night) { const l = new T.SpotLight('#fff0d8', 260, 95, .42, .6, 1.4); l.position.set(2.1, .25, 0); l.target.position.set(30, -1.6, 0); o.add(l, l.target); }
@@ -378,7 +400,7 @@ function sortForest() {
 function sunFollow() { const p = cars[0].o.position; sun.target.position.copy(p); sun.position.copy(p).addScaledVector(new T.Vector3(...level.sun).normalize(), 220); }
 
 const time = s => s > 0 ? Math.floor(s / 60) + ':' + (s % 60).toFixed(2).padStart(5, '0') : '–:––.––';
-let track, tBox;
+let track, tBox, paid = false;
 function drawTrack() {
   const n = C._nodeCount(), p = C._nodeLine() >> 2, a = C.HEAPF32.slice(p, p + n * 2); let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
   for (let i = 0; i < n; i++) { x0 = Math.min(x0, a[i * 2]); x1 = Math.max(x1, a[i * 2]); y0 = Math.min(y0, a[i * 2 + 1]); y1 = Math.max(y1, a[i * 2 + 1]); }
@@ -392,6 +414,7 @@ function drawHud(h, dt) {
   if (m === 0) add(`Lap ${Math.min(lap + 1, laps)} of ${laps}`); if (m === 0 || m === 3) { add(time(lt)); add('Best ' + time(bl)); if (!h[24]) add('Lap not valid'); } if (m !== 3) add('Style ' + Math.round(score).toLocaleString());
   $('heat').hidden = m !== 1; if (m === 1) { $('heatT').textContent = pst === 1 ? 'Losing them…' : 'Heat ' + Math.floor(heat); $('bust').style.width = bust * 100 + '%'; $('evade').style.width = evade * 100 + '%'; }
   $('sub').textContent = chain > 30 ? `+${Math.round(chain).toLocaleString()}  ×${mult.toFixed(1)}` : '';
+  if (state === 2 && !paid) { paid = true; C._setCash(C._getCash() + Math.round(reward)); saveGarage(); }
   let msg = '';
   if (state === 0) msg = clock > -3 ? String(Math.ceil(-clock)) : ''; else if (clock < 1) msg = 'Go';
   if (state === 2) { msg = m === 0 ? (pos === 1 ? 'You win' : `P${pos}`) : m === 1 ? (pst === 2 ? 'Escaped' : 'Busted') : 'Time up'; $('sub').textContent = `Earned $${Math.round(reward).toLocaleString()}`; $('back').style.display = 'block'; }
@@ -408,9 +431,92 @@ function drawHud(h, dt) {
   if (dmg > .02) { x.font = '700 28px "Saira Condensed",sans-serif'; x.fillText(`Damage ${Math.round(dmg * 100)}%`, cx, cy + 172); }
 }
 
+
+// ---- Garage: the workshop, an orbiting camera, and every option the core offers. ----
+let shop = null, tab = 'Car', inShop = false, orbit = {a: -.75, h: .16, d: 6.6, drag: null, idle: 0};
+const SAVE = 'neon-redline-garage';
+function saveGarage() { try { localStorage.setItem(SAVE, JSON.stringify({look: lookOf(-1), cash: C._getCash(), parts: Array.from({length: C._partCount()}, (_, p) => C._partLevel(p))})); } catch { /* not kept between visits here */ } }
+function loadGarage() {
+  try { const s = JSON.parse(localStorage.getItem(SAVE)); if (!s) return; s.look.forEach((c, o) => Number.isInteger(c) && C._setLook(o, c)); s.parts.forEach((l, p) => p < C._partCount() && C._setPart(p, l | 0)); if (Number.isFinite(s.cash)) C._setCash(Math.max(0, s.cash | 0)); } catch { /* start fresh */ }
+}
+function buildShop() {
+  const L = {...MAPS[1], fog: ['#d9b192', 60, 1400], exp: .95, env: .5}, sc = new T.Scene(); level = L; scene = sc; WET.value = 0; GREY.value = 1;
+  sc.fog = new T.Fog(...L.fog); const dome = skyDome(L); sc.add(dome); sc.userData.dome = dome;
+  sun = new T.DirectionalLight(L.sunC, 2.4); sun.position.set(40, 9, -13); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.normalBias = .04; Object.assign(sun.shadow.camera, {left: -13, right: 13, top: 9, bottom: -9, near: 5, far: 70}); sc.add(sun);
+  sc.add(new T.HemisphereLight('#ffe6cc', '#5b4a40', .55));
+  for (const x of [-5, 0, 5]) { const l = new T.SpotLight('#ffe6c8', 60, 14, 1.15, .8, 1.7); l.position.set(x, 4.2, x ? 0 : -.6); l.target.position.set(x * .7, 0, 0); if (!x) { l.castShadow = true; l.shadow.mapSize.set(2048, 2048); l.shadow.bias = -.0004; l.shadow.normalBias = .02; } sc.add(l, l.target); }
+  for (const [g, m] of part(5)) { const k = new T.Mesh(g, shopMat(m)); k.receiveShadow = true; k.castShadow = ![4, 32, 33, 34, 35].includes(m); sc.add(k); }
+  // The room lights itself: its own strips and window become the reflections.
+  const cube = new T.CubeCamera(.3, 900, new T.WebGLCubeRenderTarget(512, {type: T.HalfFloatType})); cube.position.set(0, 1.15, 0); sc.add(cube);
+  if (L.sky) sc.environment = null; renderer.toneMappingExposure = L.exp; dome.position.set(0, 0, 0);
+  cube.update(renderer, sc); const pm = new T.PMREMGenerator(renderer); shop = {sc, L, dome, env: pm.fromCubemap(cube.renderTarget.texture).texture, car: null, sun}; pm.dispose(); sc.environment = shop.env; sc.environmentIntensity = .8;
+}
+const shopMats = {};
+function shopMat(m) { // indoors: cleaner floor, warmer timber, glow that suits the exposure
+  if (shopMats[m]) return shopMats[m]; const e = {4: 1, 32: 3, 33: 3, 34: 4.5, 35: 1}[m];
+  if (m === 15) { const o = surface(new T.MeshStandardMaterial({color: '#7d7a76', roughness: .38}), 'Concrete', 3, .25, .2248); return shopMats[m] = o; }
+  if (m === 40) { const o = grime(new T.MeshStandardMaterial({color: '#8a6446', roughness: .62})); return shopMats[m] = o; }
+  if (m === 45) return shopMats[m] = surface(new T.MeshStandardMaterial({color: '#6b6460', roughness: .92}), 'Brick', 2.2, .5, .0817);
+  if (m === 28) return shopMats[m] = new T.MeshStandardMaterial({color: '#28485a', roughness: .22, metalness: .1});
+  if (e) { const o = mats[m].clone(); o.emissiveIntensity = e; return shopMats[m] = o; } return mats[m];
+}
+function dressShop() {
+  if (shop.car) { shop.sc.remove(shop.car); shop.car.traverse(o => { if (o.material && !mats.includes(o.material)) o.material.dispose(); }); }
+  const o = new T.Group(); dress(o, lookOf(-1), null, false); o.position.y = .475; shop.car = o; shop.sc.add(o);
+}
+function garage(on) {
+  inShop = on; $('menu').hidden = on; $('garage').hidden = !on; if (!on) { saveGarage(); return; }
+  $('load').hidden = false; if (!shop) buildShop(); else { level = shop.L; scene = shop.sc; sun = shop.sun; scene.add(shop.dome); renderer.toneMappingExposure = shop.L.exp; WET.value = 0; GREY.value = 1; }
+  $('load').hidden = true; shop.dome.position.set(0, 0, 0); mats[11].color.set(M[11][0]); mats[15].color.set(M[15][0]); testView = null; frameNo = 0; slow = 0;
+  dressShop(); makeComposer({...shop.L, night: true}, shop.dome); size(); drawPanel(); last = performance.now(); requestAnimationFrame(shopFrame);
+}
+function shopFrame(now) {
+  if (!inShop) return; requestAnimationFrame(shopFrame); const dt = Math.min(.05, (now - last) / 1000 || .016); last = now;
+  orbit.idle += dt; if (!orbit.drag && orbit.idle > 4 && !matchMedia('(prefers-reduced-motion:reduce)').matches) orbit.a += dt * .10;
+  const tall = innerWidth < innerHeight, d = orbit.d * (tall ? 1.55 : 1), c = Math.cos(orbit.h), at = new T.Vector3(0, .62, 0);
+  camera.position.set(Math.cos(orbit.a) * c * d, .62 + Math.sin(orbit.h) * d, Math.sin(orbit.a) * c * d); camera.position.x = T.MathUtils.clamp(camera.position.x, -9.4, 9.4); camera.position.z = T.MathUtils.clamp(camera.position.z, -5.6, 5.6); camera.position.y = Math.max(.25, camera.position.y);
+  camera.fov = 42; camera.lookAt(at); if (testView) { camera.position.set(...testView[0]); camera.lookAt(...testView[1]); camera.fov = testView[2]; }
+  // Keep the car clear of the panel: beside it on wide screens, above it on tall ones.
+  const w = innerWidth, h = innerHeight; if (testView) camera.clearViewOffset(); else tall ? camera.setViewOffset(w, h, 0, h * .20, w, h) : camera.setViewOffset(w, h, Math.min(400, w * .4) / 2, 0, w, h); camera.updateProjectionMatrix();
+  slow = dt > .04 ? slow + 1 : Math.max(0, slow - 1); if (slow > 60 && ao?.enabled) { ao.enabled = false; slow = 0; }
+  frameNo++; composer ? composer.render() : renderer.render(scene, camera);
+}
+$('view').onpointerdown = e => { if (inShop) { $('view').setPointerCapture(e.pointerId); orbit.drag = [e.clientX, e.clientY]; } };
+$('view').onpointermove = e => { if (!inShop || !orbit.drag) return; orbit.a += (e.clientX - orbit.drag[0]) * .008; orbit.h = T.MathUtils.clamp(orbit.h + (e.clientY - orbit.drag[1]) * .005, -.02, .62); orbit.drag = [e.clientX, e.clientY]; orbit.idle = 0; };
+$('view').onpointerup = $('view').onpointercancel = () => { orbit.drag = null; };
+$('view').addEventListener('wheel', e => { if (inShop) { e.preventDefault(); orbit.d = T.MathUtils.clamp(orbit.d * Math.exp(e.deltaY * .001), 3.6, 8.5); orbit.idle = 0; } }, {passive: false});
+const TABS = {Car: ['Car'], Paint: ['Paint', 'Finish', 'Bonnet'], Stripes: ['Stripes', 'Stripe colour'], Wheels: ['Wheels', 'Wheel colour', 'Brake calipers'], Body: ['Rear wing', 'Body kit', 'Window tint', 'Underglow'], Tuning: null};
+const str = p => C.UTF8ToString(p);
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; if (tag === 'button') e.type = 'button'; return e; }
+function drawPanel(focus) {
+  $('cash').textContent = '$' + C._getCash().toLocaleString();
+  $('tabs').replaceChildren(...Object.keys(TABS).map(t => { const b = el('button', '', t); b.setAttribute('aria-pressed', t === tab); b.onclick = () => { tab = t; drawPanel('tab' + t); }; b.dataset.f = 'tab' + t; return b; }));
+  const box = $('opts'), kids = [];
+  if (tab === 'Tuning') {
+    kids.push(el('p', 'hint', 'Upgrades fit every car you own. Earn cash in events.'));
+    for (let p = 0; p < C._partCount(); p++) {
+      const l = C._partLevel(p), row = el('div', 'tune'), name = el('div'); name.append(el('b', '', str(C._partName(p)))); const pips = el('span', 'pips'); pips.setAttribute('role', 'img'); pips.setAttribute('aria-label', `Level ${l} of 3`); for (let k = 0; k < 3; k++) pips.append(el('i', k < l ? 'on' : '')); name.append(pips);
+      const cost = C._partPrice(p), b = el('button', 'buy', l >= 3 ? 'Fully upgraded' : `Buy $${cost.toLocaleString()}`); b.disabled = l >= 3 || cost > C._getCash(); b.dataset.f = 'buy' + p; b.onclick = () => { if (C._buyPart(p)) { saveGarage(); drawPanel('buy' + p); } }; row.append(name, b); kids.push(row);
+    }
+  } else for (const name of TABS[tab]) {
+    const o = OPT[name], now = C._getLook(-1, o), n = C._choices(o); if (TABS[tab].length > 1) kids.push(el('h3', '', name));
+    const list = el('div', tab === 'Car' ? 'carlist' : C._swatch(o, 0) >= 0 ? 'swatches' : 'chips');
+    for (let c = 0; c < n; c++) {
+      const label = str(C._choiceName(o, c)), sw = C._swatch(o, c), b = el('button'); b.setAttribute('aria-pressed', c === now); b.dataset.f = o + '-' + c;
+      if (tab === 'Car') { b.append(el('b', '', label), el('span', '', str(C._carBlurb(c)))); const st = el('span', 'stats'); for (const [t, v] of [['Power', (C._carStat(c, 1) - .8) / .4], ['Grip', (C._carStat(c, 2) - .955) / .07], ['Lightness', (1640 - C._carStat(c, 0)) / 440]]) { const m = el('span', '', t), bar = el('i'); bar.style.setProperty('--v', Math.round(T.MathUtils.clamp(v, .08, 1) * 100) + '%'); m.append(bar); st.append(m); } b.append(st); }
+      else if (sw >= 0) { b.style.setProperty('--c', hex(sw)); b.setAttribute('aria-label', label); b.title = label; if (name === 'Underglow' && !c) { b.className = 'off'; b.textContent = 'Off'; } } else b.textContent = label;
+      b.onclick = () => { C._setLook(o, c); saveGarage(); dressShop(); drawPanel(b.dataset.f); }; list.append(b);
+    }
+    if (C._swatch(o, 0) >= 0) kids.push(el('p', 'hint', str(C._choiceName(o, now)))); kids.push(list);
+  }
+  const top = box.scrollTop; box.replaceChildren(...kids); box.scrollTop = focus?.startsWith('tab') ? 0 : top; if (focus) document.querySelector(`#garage [data-f="${focus}"]`)?.focus({preventScroll: true});
+}
+$('toGarage').onclick = () => garage(true); $('done').onclick = () => garage(false); $('drive').onclick = () => { garage(false); play(); };
+addEventListener('keydown', e => { if (inShop && e.code === 'Escape') garage(false); });
+
 function begin() { C._start(pick.map, pick.mode, +$('laps').value, +$('diff').value, $('wet').checked ? 1 : 0, $('arcade').checked ? 1 : 0, $('manual').checked ? 1 : 0); }
 function play() {
-  startAudio(); begin(); loadLevel(pick.map, $('wet').checked); camP.set(0, 1e4, 0); keys.clear();
+  startAudio(); camera.clearViewOffset(); paid = false; begin(); loadLevel(pick.map, $('wet').checked); camP.set(0, 1e4, 0); keys.clear();
   $('menu').hidden = true; $('hud').hidden = false; $('touch').className = 'on'; $('back').style.display = coarse ? 'block' : 'none'; playing = true; last = performance.now(); requestAnimationFrame(frame);
 }
 function stop() { playing = false; $('menu').hidden = false; $('hud').hidden = true; $('touch').className = ''; $('back').style.display = 'none'; }
@@ -427,7 +533,8 @@ function choose(id, list, key, art) {
 }
 try {
   C = await ApexCore();
+  for (let o = 0; o < C._optionCount(); o++) OPT[str(C._optionName(o))] = o; loadGarage();
   choose('maps', MAPS.map(m => [m.name, m.note]), 'map', outline); choose('modes', MODES, 'mode');
   initGraphics(); $('load').hidden = true; $('setup').hidden = false;
-  window.apexTest = {play, pick, keys, step: (s, i) => { for (let t = 0; t < s; t += 1 / 30) C._tick(1 / 30, ...i); }, setCam: c => cam = c, view: v => testView = v, car: () => cars[0].o, info: () => renderer.info, sample: (s, y) => { const p = C._roadPoint(s, y) >> 2; return Array.from(C.HEAPF32.subarray(p, p + 3)); }};
+  window.apexTest = {garage, dress: a => { a.forEach(([o, c]) => C._setLook(OPT[o], c)); if (inShop) { dressShop(); drawPanel(); } }, tab: t => { tab = t; drawPanel(); }, play, pick, keys, step: (s, i) => { for (let t = 0; t < s; t += 1 / 30) C._tick(1 / 30, ...i); }, setCam: c => cam = c, view: v => testView = v, car: () => cars[0].o, info: () => renderer.info, sample: (s, y) => { const p = C._roadPoint(s, y) >> 2; return Array.from(C.HEAPF32.subarray(p, p + 3)); }};
 } catch (e) { $('load').textContent = 'The preview could not start here: ' + e.message + '. A desktop browser with WebGL 2 is needed.'; }

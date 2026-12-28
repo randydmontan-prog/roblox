@@ -8,7 +8,9 @@
 | `ApexVehicle.h` | Suspension, drivetrain, aero, assists |
 | `ApexTrack.h` | Circuits, racing line, ground surface |
 | `ApexDriver.h` | Racing AI and lap rules |
-| `ApexStreet.h` | Police, drift score, upgrades |
+| `ApexStreet.h` | Police, drift score |
+| `ApexGarage.h` | Cars on sale, customisation options, upgrades |
+| `ApexShowroom.h` | The garage room |
 | `ApexGame.h` | One whole event (`Session`) |
 | `ApexMesh.h` | All geometry |
 | `ApexSynth.h` | Engine, tyre, wind and siren sound |

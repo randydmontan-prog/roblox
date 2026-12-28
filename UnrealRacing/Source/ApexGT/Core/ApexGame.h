@@ -17,6 +17,7 @@ struct EventSetup
 	bool arcade = true;
 	bool manualGears = false;
 	Garage garage;
+	CarLook look;
 };
 
 struct CarSlot
@@ -29,7 +30,7 @@ struct CarSlot
 	TrackPoint here;
 	int hint = -1;
 	int number = 0;
-	int paint = 0;
+	CarLook look;
 	double assistSteer = 0;
 	uint32_t teleports = 0; // bumped whenever the rules move the car directly
 	double impact = 0; // last collision strength, m/s; decays, drives sound and shake
@@ -74,11 +75,11 @@ public:
 			c.player = i == 0;
 			c.police = int(i) > n;
 			c.number = c.player ? 7 : 10 + int(i) * 7;
-			c.paint = int(i);
+			c.look = c.player ? s.look : CarLook::rival(int(i), c.police);
 			c.v.wetness = s.wetness;
 			if (c.player)
 			{
-				s.garage.apply(c.v, s.arcade);
+				s.garage.apply(c.v, s.arcade, s.look[CarLook::Model]);
 				c.v.assists.autoGears = !s.manualGears;
 				c.v.assists.stability = false;
 			}

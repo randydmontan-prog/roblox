@@ -1,11 +1,14 @@
 // Thin C interface over the shared game core for the browser preview.
 #include "../Source/ApexGT/Core/ApexGame.h"
 #include "../Source/ApexGT/Core/ApexMesh.h"
+#include "../Source/ApexGT/Core/ApexShowroom.h"
 #include "../Source/ApexGT/Core/ApexSynth.h"
 #include <emscripten/emscripten.h>
 using namespace apex;
 
 static Session g;
+static CarLook look;
+static Garage garage = [] { Garage q; q.cash = 2000; return q; }();
 static std::vector<Mesh> meshes;
 static std::vector<float> buf, hud, xf, audio;
 static CarSynth synth(48000);
@@ -15,17 +18,39 @@ static double fps = 1 / 120.0, spare = 0;
 extern "C" {
 EMSCRIPTEN_KEEPALIVE void start(int map, int mode, int laps, double difficulty, double wet, int arcade, int manual)
 {
-	EventSetup e; e.map = map; e.mode = GameMode(mode); e.laps = laps; e.difficulty = difficulty; e.wetness = wet; e.arcade = arcade; e.manualGears = manual;
+	EventSetup e; e.map = map; e.mode = GameMode(mode); e.laps = laps; e.difficulty = difficulty; e.wetness = wet; e.arcade = arcade; e.manualGears = manual; e.look = look; e.garage = garage;
 	g.begin(e); spare = 0;
 }
-/** which: 0 body, 1 right wheel, 2 left wheel, 3 circuit. Returns the number of chunks. */
-EMSCRIPTEN_KEEPALIVE int buildMeshes(int which)
+EMSCRIPTEN_KEEPALIVE int optionCount() { return CarLook::OptionCount; }
+EMSCRIPTEN_KEEPALIVE int choices(int o) { return CarLook::choices(o); }
+EMSCRIPTEN_KEEPALIVE const char* optionName(int o) { return CarLook::optionName(o); }
+EMSCRIPTEN_KEEPALIVE const char* choiceName(int o, int c) { return CarLook::choiceName(o, c); }
+EMSCRIPTEN_KEEPALIVE int swatch(int o, int c) { return CarLook::swatch(o, c); }
+EMSCRIPTEN_KEEPALIVE void setLook(int o, int c) { look.set(o, c); }
+/** car -1 is the garage car, otherwise a car in the current event. */
+EMSCRIPTEN_KEEPALIVE int getLook(int car, int o) { return (car < 0 ? look : g.cars[size_t(car)].look).pick[o]; }
+EMSCRIPTEN_KEEPALIVE const char* carBlurb(int i) { return carModel(i).blurb; }
+/** 0 mass kg, 1 power, 2 grip, 3 drag area. */
+EMSCRIPTEN_KEEPALIVE double carStat(int i, int k) { const CarModel& m = carModel(i); return k == 0 ? m.mass : k == 1 ? m.power : k == 2 ? m.grip : m.cdA; }
+EMSCRIPTEN_KEEPALIVE int partCount() { return Garage::PartCount; }
+EMSCRIPTEN_KEEPALIVE const char* partName(int p) { return Garage::partName(p); }
+EMSCRIPTEN_KEEPALIVE int partLevel(int p) { return garage.level[p]; }
+EMSCRIPTEN_KEEPALIVE int partPrice(int p) { return garage.price(p); }
+EMSCRIPTEN_KEEPALIVE int buyPart(int p) { return garage.buy(p); }
+EMSCRIPTEN_KEEPALIVE void setPart(int p, int l) { garage.level[p] = l < 0 ? 0 : l > 3 ? 3 : l; }
+EMSCRIPTEN_KEEPALIVE int getCash() { return garage.cash; }
+EMSCRIPTEN_KEEPALIVE void setCash(int c) { garage.cash = c; }
+/** One car part: 0 body(model), 1 wing(model, kind), 2 kit(model, kind), 3 wheel(style, left), 4 caliper(-, left), 5 garage. */
+EMSCRIPTEN_KEEPALIVE int buildPart(int what, int a, int b)
+{
+	const VehicleParams p; meshes.clear();
+	meshes.push_back(what == 0 ? CarMesh::body(p, a) : what == 1 ? CarMesh::wing(p, a, b) : what == 2 ? CarMesh::kit(p, a, b) : what == 3 ? CarMesh::wheel(p, b != 0, a) : what == 4 ? CarMesh::caliper(b != 0) : Showroom::room());
+	return 1;
+}
+/** The circuit. Returns the number of chunks. */
+EMSCRIPTEN_KEEPALIVE int buildTrack()
 {
 	meshes.clear();
-	VehicleParams p;
-	if (which == 0) meshes.push_back(CarMesh::body(p));
-	else if (which < 3) meshes.push_back(CarMesh::wheel(p, which == 2));
-	else
 	{
 		const Track& t = g.track; const TrackMesh m(t);
 		for (int i = 0; i < t.count(); i += 100) { const int to = std::min(i + 100, t.count()); meshes.push_back(m.roadChunk(i, to)); meshes.push_back(m.detailChunk(i, to)); }

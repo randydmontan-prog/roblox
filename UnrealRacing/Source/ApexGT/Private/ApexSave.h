@@ -13,7 +13,7 @@ public:
 	UPROPERTY() int32 Cash = 2000;
 	UPROPERTY() TArray<int32> Upgrades;
 	UPROPERTY() TArray<float> BestLaps; // per map, seconds; 0 = none
-	UPROPERTY() int32 Paint = 0;
+	UPROPERTY() TArray<int32> Look; // one choice per apex::CarLook option
 	UPROPERTY() bool bMph = false;
 	UPROPERTY() int32 Graphics = 1; // 0 performance, 1 balanced, 2 quality
 	UPROPERTY() bool bShowFps = false;

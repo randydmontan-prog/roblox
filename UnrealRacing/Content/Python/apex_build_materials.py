@@ -134,7 +134,7 @@ float3 c = C * lerp(.62, 1.08, face) + flake * .10 * (C + .25);
 return lerp(c, float3(.15, .125, .10), D * .55);""", 3, C=col, N=n, V=v, P=w, M=metal, D=film))
     g.out(P.MP_ROUGHNESS, g.hlsl("return saturate(R + D * .4);", 1, R=rough, D=film))
     g.out(P.MP_METALLIC, g.hlsl("return M * (1 - D);", 1, M=metal, D=film))
-    g.out(P.MP_CUSTOM_DATA0, g.hlsl("return 1 - D * .8;", 1, D=film))
+    g.out(P.MP_CUSTOM_DATA0, g.hlsl("return K * (1 - D * .8);", 1, D=film, K=g.scalar("Coat", 1)))
     g.out(P.MP_CUSTOM_DATA1, g.hlsl(NOISE + "return saturate(.025 + D * .5 + .05 * f.fbm(P * .7));", 1, D=film, P=w))
     g.done()
 
@@ -257,7 +257,7 @@ def glass():
     g.out(P.MP_BASE_COLOR, g.hlsl("return lerp(C, float3(.12, .11, .10), D * .3);", 3, C=g.vector("Color", .002, .003, .004), D=film))
     g.out(P.MP_ROUGHNESS, g.hlsl("return .03 + D * .22;", 1, D=film))
     g.out(P.MP_SPECULAR, g.node("Constant", r=.6))
-    g.out(P.MP_OPACITY, g.hlsl("float k = pow(1 - saturate(abs(dot(N, V))), 4); return saturate(.40 + .5 * k + D * .10);", 1,
+    g.out(P.MP_OPACITY, g.hlsl("float k = pow(1 - saturate(abs(dot(N, V))), 4); return saturate(T + .5 * k + D * .10);", 1, T=g.scalar("Tint", .40),
                                N=g.node("VertexNormalWS"), V=g.node("CameraVectorWS"), D=film))
     g.done(nanite=False)
 

@@ -15,16 +15,22 @@ class USpotLightComponent;
 class UStaticMesh;
 class UStaticMeshComponent;
 
-/** Meshes shared by every car on the grid. */
+/** Car parts, loaded or built once and shared by every car that wears them. */
 USTRUCT()
 struct FApexCarMeshes
 {
 	GENERATED_BODY()
 
-	UPROPERTY() TObjectPtr<UStaticMesh> Body;
-	UPROPERTY() TObjectPtr<UStaticMesh> WheelRight;
-	UPROPERTY() TObjectPtr<UStaticMesh> WheelLeft;
-	TArray<apex::Mat> BodyKinds, WheelKinds;
+	enum class EPart : uint8 { Body, Wing, Kit, Wheel, Caliper };
+
+	/** Kind and variant follow apex::CarLook; wheels and calipers use Variant 0 right, 1 left. Null for "none". */
+	UStaticMesh* Get(UObject* Outer, EPart Part, int32 Kind, int32 Variant, TArray<apex::Mat>& OutKinds);
+	static FString PartName(EPart Part, int32 Kind, int32 Variant);
+	static apex::Mesh Build(EPart Part, int32 Kind, int32 Variant);
+
+	UPROPERTY() TArray<TObjectPtr<UStaticMesh>> Loaded;
+	TArray<int32> Keys;
+	TArray<TArray<apex::Mat>> Slots;
 };
 
 /**
@@ -39,10 +45,13 @@ class AApexCar : public APawn
 public:
 	AApexCar();
 
-	void Setup(const FApexCarMeshes& Meshes, const apex::CarSlot& Slot, int32 PaintIndex, bool bNight, bool bFirstPersonOwner);
+	void Setup(FApexCarMeshes& Meshes, const apex::CarSlot& Slot, bool bNight, bool bFirstPersonOwner);
 	void SetCarActive(bool bActive);
 
-	void SetPaint(int32 PaintIndex);
+	/** Swaps parts and materials to match; safe to call at any time. */
+	void ApplyLook(FApexCarMeshes& Meshes, const apex::CarLook& Look);
+	/** Stands the car in the garage, engine off, for the orbiting camera. */
+	void ShowAt(const FVector& Where);
 	/** Holds a car still for menus and pause; resumes from the simulated state. */
 	void SetFrozen(bool bFrozen, const apex::CarSlot& Slot);
 	/** Slow orbit around the car, for the menu. */
@@ -68,7 +77,11 @@ private:
 
 	UPROPERTY() TObjectPtr<UBoxComponent> Chassis;
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> BodyMesh;
+	UPROPERTY() TObjectPtr<UStaticMeshComponent> WingMesh;
+	UPROPERTY() TObjectPtr<UStaticMeshComponent> KitMesh;
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Wheels;
+	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Calipers;
+	UPROPERTY() TObjectPtr<UPointLightComponent> GlowLight;
 	UPROPERTY() TObjectPtr<UCameraComponent> Camera;
 	UPROPERTY() TObjectPtr<USpotLightComponent> HeadLight;
 	UPROPERTY() TObjectPtr<UPointLightComponent> NitroLight;
@@ -76,7 +89,6 @@ private:
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> Flame;
 	UPROPERTY() TObjectPtr<UApexEngineAudio> Audio;
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> TailLight;
-	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> PaintMaterial;
 
 	int32 CameraMode = 0;
 	float PendingImpact = 0.f;
@@ -84,6 +96,7 @@ private:
 	float SpeedMs = 0.f;
 	float DriftAngle = 0.f;
 	float MassKg = 1365.f;
+	float WheelOut = 0.f; // extra track of the wide kit, metres
 	bool bShowroom = false;
 	bool bNitro = false;
 	bool bPlayer = false;
