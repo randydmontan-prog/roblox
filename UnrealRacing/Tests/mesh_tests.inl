@@ -73,6 +73,19 @@ static void circuitMeshTests(const Track& t, int id)
 	}
 	within("road surfaces never face down: min normal z", up, 0.0, 1.0);
 	const Mesh lm = tm.landmarks(), tr = tm.scenery(7);
+	if (t.info.theme != Theme::NeonCoast)
+	{
+		double high = -1e9; // hillside must not pour into the garages
+		for (double s = -28; s <= 120; s += 4) for (double d = 1.5; d <= 22; d += 1.5)
+		{
+			const Vec3 g = t.pointAt(std::fmod(s + t.length, t.length), t.barrier() + d);
+			const double z0 = t.pointAt(t.length - 30, t.barrier() + 9).z, z1 = t.pointAt(122, t.barrier() + 9).z;
+			high = std::max(high, tm.terrainHeight(g.x, g.y) - lerpd(z0, z1, (s + 30) / 152));
+		}
+		Mesh pit; tm.pitBuilding(pit); // solid boxes enclose positive volume only when they face outwards
+		within("pit concrete faces outward (m3)", signedVolume(pit, Mat::Concrete), 1000, 6000);
+		within("ground above the pit floor (m)", high, -.5, .03);
+	}
 	audit("landmarks", lm, 1000, 60000); audit("scenery", tr, 5000, 700000);
 	{
 		double clash = 0; const std::vector<TrackMesh::Plant> ps = tm.plants(7);

@@ -2,6 +2,8 @@
 // Output is plain triangle lists grouped by material. Winding: cross(b-a, c-a) points
 // outward in component maths (the Unreal wrapper flips it to Unreal's convention).
 #pragma once
+
+#include <type_traits>
 #include "ApexBoulder.h"
 #include "ApexTrack.h"
 #include <functional>
@@ -97,8 +99,14 @@ struct Mesh
 	 * coordinates too: triangles straddling a material edge are split `refine` times, so
 	 * livery lines, glass edges and wheel arches come out crisp without a dense base grid.
 	 */
-	void grid(int nu, int nv, const std::function<Vec3(double, double)>& pos, const std::function<Mat(const Vec3&)>& mat, bool flip = false, int refine = 0)
+	template <class MatFn>
+	void grid(int nu, int nv, const std::function<Vec3(double, double)>& pos, const MatFn& matFn, bool flip = false, int refine = 0)
 	{
+		// The material may depend on position alone, or on position and grid coordinates.
+		auto mat = [&](const Vec3& q, double u, double v) {
+			if constexpr (std::is_invocable_v<MatFn, const Vec3&, double, double>) return matFn(q, u, v);
+			else { (void)u; (void)v; return matFn(q); }
+		};
 		struct Node { double u, v; Vec3 p, n; int base; };
 		const size_t total = size_t(nu) * size_t(nv);
 		std::vector<Node> pts(total);
@@ -129,13 +137,13 @@ struct Mesh
 			return id;
 		};
 		std::function<void(const Node&, const Node&, const Node&, int)> put = [&](const Node& a, const Node& b, const Node& c, int depth) {
-			const Mat m = mat((a.p + b.p + c.p) * (1.0 / 3.0));
-			if (depth > 0 && (mat(a.p) != m || mat(b.p) != m || mat(c.p) != m))
+			const Mat m = mat((a.p + b.p + c.p) * (1.0 / 3.0), (a.u + b.u + c.u) / 3.0, (a.v + b.v + c.v) / 3.0);
+			if (depth > 0 && (mat(a.p, a.u, a.v) != m || mat(b.p, b.u, b.v) != m || mat(c.p, c.u, c.v) != m))
 			{
 				auto midp = [&](const Node& x, const Node& y) {
 					const double u = .5 * (x.u + y.u), v = .5 * (x.v + y.v);
 					// Only move edges the neighbouring triangle is certain to split too, or cracks open up.
-					const bool shared = mat(x.p) != mat(y.p);
+					const bool shared = mat(x.p, x.u, x.v) != mat(y.p, y.u, y.v);
 					return Node{u, v, shared ? pos(u, v) : (x.p + y.p) * 0.5, (x.n + y.n).norm(), -1};
 				};
 				const Node ab = midp(a, b), bc = midp(b, c), ca = midp(c, a);
@@ -182,221 +190,320 @@ struct Mesh
 // ---------------------------------------------------------------------------------------
 class CarMesh
 {
-	static double keys(double x, std::initializer_list<std::pair<double, double>> k)
+	/** Smooth curve through points listed nose to tail. Never overshoots, so panels stay free of ripples. */
+	struct Curve
 	{
-		// Smooth monotone-ish interpolation through descending-x keys.
-		auto it = k.begin();
-		if (x >= it->first) return it->second;
-		for (auto nx = it + 1; nx != k.end(); it = nx, ++nx)
-			if (x >= nx->first)
-			{
-				const double t = (it->first - x) / (it->first - nx->first);
-				return lerpd(it->second, nx->second, 0.5 * t + 0.5 * smooth01(t));
-			}
-		return it->second;
+		std::vector<double> x, y, m;
+		Curve(std::initializer_list<std::pair<double, double>> k)
+		{
+			for (const auto& q : k) { x.push_back(-q.first); y.push_back(q.second); }
+			const size_t n = x.size();
+			std::vector<double> d(n, 0.0);
+			for (size_t i = 0; i + 1 < n; ++i) d[i] = (y[i + 1] - y[i]) / (x[i + 1] - x[i]);
+			m.assign(n, 0.0);
+			m[0] = d[0]; m[n - 1] = d[n - 2];
+			for (size_t i = 1; i + 1 < n; ++i) m[i] = d[i - 1] * d[i] <= 0 ? 0.0 : 2 * d[i - 1] * d[i] / (d[i - 1] + d[i]);
+		}
+		double operator()(double at) const
+		{
+			const double q = clampd(-at, x.front(), x.back());
+			size_t i = 0;
+			while (i + 2 < x.size() && q > x[i + 1]) ++i;
+			const double h = x[i + 1] - x[i], t = (q - x[i]) / h, a = t * t, b = a * t;
+			return (2 * b - 3 * a + 1) * y[i] + (b - 2 * a + t) * h * m[i] + (3 * a - 2 * b) * y[i + 1] + (b - a) * h * m[i + 1];
+		}
+	};
+	struct P2 { double y, z; };
+	/** Section through control points; `tight` near zero makes a point a crease, one makes it flow. */
+	static P2 loft(const P2* c, const double* tight, int n, double h)
+	{
+		const int i = std::min(n - 2, int(h));
+		const double t = h - i, a = t * t, b = a * t;
+		auto tan = [&](int k) {
+			const P2 lo = k > 0 ? c[k - 1] : P2{-c[1].y, c[1].z}, hi = k + 1 < n ? c[k + 1] : P2{2 * c[k].y - c[k - 1].y, c[k].z};
+			return P2{(hi.y - lo.y) * .5 * tight[k], (hi.z - lo.z) * .5 * tight[k]};
+		};
+		const P2 m0 = tan(i), m1 = tan(i + 1);
+		const double e0 = 2 * b - 3 * a + 1, e1 = b - 2 * a + t, e2 = 3 * a - 2 * b, e3 = b - a;
+		return {e0 * c[i].y + e1 * m0.y + e2 * c[i + 1].y + e3 * m1.y, e0 * c[i].z + e1 * m0.z + e2 * c[i + 1].z + e3 * m1.z};
 	}
-	static double sgnPow(double v, double e) { return signd(v) * std::pow(std::fabs(v), e); }
+	static double at(const std::vector<double>& k, double i)
+	{
+		const size_t a = size_t(clampd(std::floor(i), 0, double(k.size()) - 2));
+		return lerpd(k[a], k[a + 1], i - double(a));
+	}
+	/** Grid lines that fall exactly on every panel edge: pairs of (position, steps to get there). */
+	static std::vector<double> lines(double from, std::initializer_list<std::pair<double, int>> k)
+	{
+		std::vector<double> out{from};
+		for (const auto& q : k) { const double a = out.back(); for (int i = 1; i <= q.second; ++i) out.push_back(lerpd(a, q.first, double(i) / q.second)); }
+		return out;
+	}
+	static std::vector<double> mirrored(const std::vector<double>& half) // centre-out list to +side .. -side
+	{
+		std::vector<double> out(half.rbegin(), half.rend());
+		for (size_t i = 1; i < half.size(); ++i) out.push_back(-half[i]);
+		return out;
+	}
+	static bool in(double v, double a, double b) { return v > a && v < b; }
 
 public:
-	static constexpr double kNose = 2.36, kTail = -2.30;
+	static constexpr double kNose = 2.34, kTail = -2.26;
 
-	static double halfWidth(double x) { return keys(x, {{2.36, .62}, {2.31, .78}, {2.18, .90}, {1.90, .965}, {1.44, .985}, {.75, .955}, {-.35, .955}, {-1.20, 1.0}, {-1.9, .985}, {-2.30, .93}}); }
-	static double deck(double x) { return keys(x, {{2.36, .37}, {2.29, .46}, {2.10, .56}, {1.75, .655}, {1.20, .765}, {.70, .85}, {0, .875}, {-1.1, .895}, {-1.8, .89}, {-2.30, .83}}); }
-	static double cabin(double x) { return keys(x, {{1.02, .66}, {.4, .735}, {-.6, .735}, {-1.4, .62}, {-2.0, .46}}); }
-	static double roof(double x) { return keys(x, {{1.02, .80}, {.35, 1.12}, {-.05, 1.235}, {-.45, 1.245}, {-1.0, 1.15}, {-1.6, .98}, {-2.0, .89}}); }
+	static double halfWidth(double x) { static const Curve c{{2.34, .905}, {1.90, .960}, {1.444, .995}, {.80, .945}, {.10, .925}, {-.55, .955}, {-1.206, 1.008}, {-1.80, .985}, {-2.26, .930}}; return c(x); }
+	static double shoulder(double x) { static const Curve c{{2.34, .500}, {1.95, .655}, {1.444, .775}, {.80, .748}, {.10, .765}, {-.55, .800}, {-1.206, .850}, {-1.80, .838}, {-2.26, .815}}; return c(x); }
+	static double fender(double x) { static const Curve c{{2.34, .545}, {1.95, .712}, {1.60, .812}, {1.38, .836}, {.95, .822}, {.40, .836}, {-.10, .850}, {-.60, .878}, {-1.25, .928}, {-1.80, .915}, {-2.26, .885}}; return c(x); }
+	static double valley(double x) { static const Curve c{{2.34, .560}, {1.95, .672}, {1.50, .745}, {1.00, .812}, {.40, .856}, {0, .866}, {-1.20, .893}, {-1.85, .900}, {-2.26, .905}}; return c(x); }
+	static double deck(double x) { static const Curve c{{2.34, .570}, {1.95, .690}, {1.50, .772}, {1.00, .838}, {.40, .868}, {0, .875}, {-1.20, .900}, {-1.85, .908}, {-2.10, .918}, {-2.26, .938}}; return c(x); }
+	static double cabin(double x) { static const Curve c{{1.06, .62}, {.70, .705}, {.20, .748}, {-.40, .745}, {-1.0, .70}, {-1.5, .585}, {-1.86, .47}}; return c(x); }
+	static double rail(double x) { static const Curve c{{1.06, .60}, {.70, .605}, {.20, .575}, {-.40, .552}, {-1.0, .505}, {-1.5, .43}, {-1.86, .37}}; return c(x); }
+	static double roof(double x) { static const Curve c{{1.06, .842}, {.80, .952}, {.50, 1.078}, {.20, 1.180}, {-.10, 1.226}, {-.40, 1.224}, {-.80, 1.166}, {-1.20, 1.068}, {-1.60, .962}, {-1.86, .890}}; return c(x); }
+	static double belt(double x) { return valley(x) + .012; }
+	static double railTop(double x) { return std::max(belt(x) + .002, roof(x) - .042); }
+	/** Nose and tail curve back towards the corners in plan. */
+	static double sweep(double x, double ay)
+	{
+		const double s = .32 * smooth01((x - 1.05) / (kNose - 1.05)) - .17 * smooth01((-1.45 - x) / (-1.45 - kTail));
+		return x - s * std::pow(ay / .93, 2.6);
+	}
 
+	/**
+	 * Original two-seat endurance coupe. Panels are lofted through creases, and every vent, lamp and
+	 * shut line is cut into the surface along the grid, so edges stay clean and catch real shadows.
+	 */
 	static Mesh body(const VehicleParams& p)
 	{
 		Mesh m;
 		const double cg = p.cgHeight, fx = p.cgToFront(), rx = -p.cgToRear(), axleZ = p.wheelRadius;
-		const double archR = p.wheelRadius + 0.045;
+		const double archR = p.wheelRadius + 0.040;
+		const Vec3 X(1, 0, 0), Y(0, 1, 0), Z(0, 0, 1);
 		auto drop = [&](Vec3 v) { v.z -= cg; return v; };
 
-		// Lower body: superellipse sections with fender swells and recessed wheel wells.
-		const int NX = 171, NT = 81;
-		// Equal-arc-length parameterisation: a plain angle sweep starves the flanks.
-		std::vector<double> angle;
-		{
-			const int fine = 20000;
-			std::vector<double> len(size_t(fine) + 1, 0.0);
-			auto pt = [&](int k) { const double a = -0.5 * kPi + 2 * kPi * k / fine; return Vec3(sgnPow(std::cos(a), 0.42), 0.55 * sgnPow(std::sin(a), 0.50), 0); };
-			for (int k = 1; k <= fine; ++k) len[size_t(k)] = len[size_t(k - 1)] + (pt(k) - pt(k - 1)).len();
-			for (int j = 0, k = 0; j < NT; ++j)
-			{
-				while (k < fine && len[size_t(k)] < len.back() * j / (NT - 1)) ++k;
-				angle.push_back(-0.5 * kPi + 2 * kPi * k / fine);
-			}
-		}
+		// Panel grid. Control lines out from the centre: 0 spine, 1 bonnet crease, 2 bonnet edge, 3 fender crown,
+		// 4 shoulder crease, 5 door hollow, 6 lower crease, 7 sill, 8 and 9 floor.
+		static const std::vector<double> U = lines(kNose, {{2.315, 4}, {2.27, 3}, {2.212, 3}, {2.200, 1}, {2.106, 5}, {2.06, 2}, {1.903, 6}, {1.897, 1}, {1.62, 12}, {1.614, 1}, {1.34, 14}, {1.054, 14},
+			{.985, 3}, {.977, 1}, {.80, 7}, {.523, 9}, {.517, 1}, {-.10, 18}, {-.24, 5}, {-.457, 8}, {-.463, 1}, {-.52, 2}, {-.528, 1}, {-.73, 9}, {-.738, 1}, {-.82, 4}, {-1.60, 38}, {-1.957, 12}, {-1.963, 1}, {-2.18, 8}, {-2.235, 4}, {kTail, 4}});
+		static const std::vector<double> V = mirrored(lines(0, {{.30, 3}, {.34, 1}, {.90, 5}, {.94, 1}, {1, 1}, {1.985, 6}, {2.015, 1}, {2.20, 2}, {2.24, 1}, {3, 6}, {3.70, 6}, {3.76, 1}, {4, 2}, {4.25, 2}, {4.30, 1}, {4.42, 1}, {5.15, 6}, {5.20, 1}, {6, 7}, {6.5, 4}, {6.6, 1}, {7, 3}, {8, 3}, {9, 2}}));
+		const int NX = int(U.size()), NT = int(V.size());
 		auto section = [&](double i, double j) {
-			const double x = station(i, NX);
-			const int j0 = std::min(NT - 2, int(j));
-			const double a = lerpd(angle[size_t(j0)], angle[size_t(j0 + 1)], j - j0); // starts underneath
-			const double hw = halfWidth(x), top = deck(x);
-			const double bot = keys(x, {{2.36, .17}, {2.2, .085}, {-1.6, .085}, {-2.30, .27}});
-			const double mid = 0.5 * (top + bot), hh = 0.5 * (top - bot);
-			const double c = std::cos(a), s = std::sin(a);
-			double y = hw * sgnPow(c, 0.42), z = mid + hh * sgnPow(s, 0.50);
-			const double ay = std::fabs(y);
-			// Fender crowns.
-			const double crown = std::exp(-std::pow((ay - 0.80) / 0.17, 2));
-			const double upper = saturate((z - mid) / hh);
-			z += upper * crown * (0.115 * std::exp(-std::pow((x - fx) / 0.42, 2)) + 0.075 * std::exp(-std::pow((x - rx) / 0.50, 2)));
-			// Waist: pull the flank in behind the front wheel and along the door.
-			y -= signd(y) * 0.055 * std::exp(-std::pow((x - 0.45) / 0.42, 2)) * saturate(1.0 - std::fabs(z - 0.42) / 0.30) * saturate((ay - .5) / .3);
-			// Tuck the sill under.
-			y -= signd(y) * 0.05 * saturate((0.30 - z) / 0.2) * saturate((ay - .6) / .3);
+			const double x0 = at(U, i), t = at(V, j), h = std::fabs(t), side = t < 0 ? -1 : 1;
+			static const Curve hollow{{2.34, .004}, {1.90, .022}, {1.0, .050}, {.30, .068}, {-.50, .045}, {-1.20, .020}, {-2.26, .012}};
+			static const Curve crease{{2.34, .30}, {1.0, .29}, {-.55, .385}, {-1.6, .44}, {-2.26, .47}};
+			static const Curve floor_{{2.34, .150}, {2.0, .110}, {-1.55, .110}, {-2.26, .285}};
+			const double w = halfWidth(x0), sz = shoulder(x0), lz = crease(x0), fz = floor_(x0);
+			const P2 c[10] = {{0, deck(x0)}, {.40, deck(x0) - .004}, {.58, valley(x0)}, {w - .145, fender(x0)}, {w, sz},
+				{w - hollow(x0), lerpd(lz, sz, .55)}, {w - .010, lz}, {w - .045, fz + .035}, {w - .20, fz}, {0, fz}};
+			static const double tight[10] = {1, .55, .8, 1.0, .22, 1, .15, .3, .3, 1};
+			P2 q = loft(c, tight, 10, h);
+			// Round the bumper corners over.
+			const double e = std::max(1 - (kNose - x0) / .07, 1 - (x0 - kTail) / .08);
+			if (e > 0) { const double k = 1 - std::sqrt(1 - std::min(1.0, e) * std::min(1.0, e)); q.y *= 1 - .035 * k; q.z = .36 + (q.z - .36) * (1 - .10 * k); }
+			double x = sweep(x0, std::fabs(q.y)), y = side * q.y, z = q.z;
+			// Recesses, deepest where the air would enter or leave.
+			if (h > 4.27 && h < 5.18 && x0 < -.524 && x0 > -.734) y -= side * .105 * smooth01((-.50 - x0) / .20);        // cooling intake
+			if (h > 4.27 && h < 5.18 && x0 < .981 && x0 > .80) y -= side * .060 * smooth01((x0 - .79) / .18);             // wheel-well vent
+			if (h > .32 && h < .92 && x0 < 1.617 && x0 > 1.34) z -= .048 * smooth01((x0 - 1.33) / .27);                   // radiator exits
+			if (h > 2.22 && h < 3.73 && x0 < 2.206 && x0 > 2.106) z -= .026 * smooth01((x0 - 2.09) / .09);                 // lamp housings
 			for (double wx : {fx, rx})
 			{
 				const double dx = x - wx, dz = z - axleZ, r = std::sqrt(dx * dx + dz * dz);
-				if (std::fabs(y) <= 0.60 || r > archR + 0.020) continue;
+				if (std::fabs(y) <= 0.60 || h > 8) continue;
+				if (r > archR && h > 3.4) y = lerpd(y, side * (halfWidth(wx) + .002), z < sz + .02 ? saturate((h - 3.4) / .6) * std::exp(-std::pow((r - archR) / .055, 2)) : 0); // rolled edge
+				if (r > archR + 0.022) continue;
 				const Vec3 rim(wx + dx * archR / r, 0, axleZ + dz * archR / r);
-				const bool inside = r < archR;
-				// Vertices beside the opening move onto the circle, so its edge is round, not stepped.
-				if (std::fabs(r - archR) < 0.020) return drop({rim.x, inside ? signd(y) * 0.60 : y, rim.z});
-				y = signd(y) * 0.60;
+				if (std::fabs(r - archR) < 0.022) return drop({rim.x, y, rim.z}); // one clean ring on the body side
+				y = side * 0.60;
 			}
 			return drop({x, y, z});
 		};
-		m.grid(NX, NT, section, [&](const Vec3& q) {
-			const double z = q.z + cg, ay = std::fabs(q.y), x = q.x;
+		auto skin = [&](const Vec3& q, double i, double j) {
+			const double x0 = at(U, i), h = std::fabs(at(V, j)), z = q.z + cg, ay = std::fabs(q.y);
 			for (double wx : {fx, rx})
-				if (std::sqrt((x - wx) * (x - wx) + (z - axleZ) * (z - axleZ)) < archR + 0.004 && ay < 0.95 && ay > 0.5 && z < axleZ + archR + 0.004) return Mat::Carbon;
-			if (z < 0.16) return Mat::Carbon;
-			if (x < 0.98 && x > -1.66 && z > deck(x) - 0.06 && ay < cabin(x) - 0.035) return Mat::Interior; // under the glass
-			if (x > 2.02 && z < 0.34 && ay < 0.62) return Mat::Carbon;                          // front intake
-			if (x > 1.42 && x < 1.72 && ay < 0.44 && z > deck(x) - 0.05) return Mat::Carbon;     // bonnet radiator exit
-			if (x > 1.93 && x < 2.13 && ay > 0.56 && ay < 0.83 && z > 0.46)
-			{
-				// Smoked lens over two projectors and a running-light blade.
-				for (double cy : {0.635, 0.755})
-				{
-					const double e = std::hypot(x - 2.030, ay - cy);
-					if (e < 0.021) return Mat::HeadLight;
-					if (e < 0.036) return Mat::Rim;
-				}
-				return x > 2.098 && x < 2.106 ? Mat::HeadLight : Mat::Window;
-			}
-			// Shut lines: doors, bonnet, front bumper, rear deck.
-			const double gap = 0.0045;
-			if (ay > 0.6 && z > 0.20 && z < 0.80 && (std::fabs(x - 0.50) < gap || std::fabs(x + 0.68) < gap)) return Mat::Rubber;
-			if (z > 0.6 && ay < 0.60 && (std::fabs(x - 1.86) < gap || std::fabs(x - 1.03) < gap || std::fabs(x + 1.98) < gap)) return Mat::Rubber;
-			if (z > 0.5 && x > 1.03 && x < 1.86 && std::fabs(ay - 0.60) < gap) return Mat::Rubber;
-			if (z > 0.6 && x < -1.98 && std::fabs(ay - 0.62) < gap) return Mat::Rubber;
-			if (std::fabs(x - 1.98) < gap && ay > 0.70) return Mat::Rubber;
-			// Door number roundel, fuel filler, bonnet pins.
-			if (ay > 0.6 && std::hypot(x + 0.08, z - 0.56) < 0.165) return std::hypot(x + 0.08, z - 0.56) > 0.153 ? Mat::Rubber : Mat::Accent;
-			if (q.y > 0.6 && std::fabs(std::hypot(x + 0.95, z - 0.74) - 0.06) < gap) return Mat::Rubber;
-			if (z > 0.6 && std::hypot(x - 1.79, ay - 0.50) < 0.013) return Mat::Steel;
-			if (x > 0.55 && x < 0.82 && ay > 0.8 && z > 0.30 && z < 0.62) return Mat::Carbon;    // fender vent
-			if (x < -1.25 && x > -1.7 && ay > 0.52 && ay < 0.66 && z > 0.85) return Mat::Carbon; // rear-deck vents
-			if (ay > 0.10 && ay < 0.26 && z > 0.5) return Mat::Accent;                           // twin stripes
-			if (ay > 0.6 && x < 0.5 && x > -0.75 && z < 0.25 + 0.22 * (0.5 - x)) return Mat::Accent;
+				if (ay > .5 && h < 8 && std::hypot(q.x - wx, z - axleZ) < archR + .002) return Mat::Rubber;
+			if (h > 6.6) return Mat::Carbon;
+			if (h > 6.5) return Mat::Accent;                                                      // coach line over the sill
+			if (h < 3 && in(x0, -1.60, .985) && ay < cabin(x0) - .03) return Mat::Interior;       // under the glass
+			if (in(h, 4.25, 5.20) && (in(x0, -.738, -.52) || in(x0, .80, .985))) return Mat::Carbon;
+			if (in(h, .30, .94) && in(x0, 1.34, 1.62)) return Mat::Carbon;
+			if (in(h, 2.20, 3.76) && in(x0, 2.106, 2.212))
+				return in(x0, 2.200, 2.212) ? Mat::HeadLight : Mat::Window;                         // running-light blade, smoked housing
+			// Shut lines: doors, clamshell bonnet, rear deck.
+			if (in(h, 1.985, 6.5) && (in(x0, .517, .523) || in(x0, -.463, -.457))) return Mat::Rubber;
+			if ((h < 2.2 || in(h, 3.76, 5.0)) && in(x0, 1.897, 1.903)) return Mat::Rubber;
+			if (in(h, 1.985, 2.015) && (in(x0, 1.0, 1.897) || in(x0, -2.18, -1.86))) return Mat::Rubber;
+			if (h < 4 && in(x0, -1.963, -1.957)) return Mat::Rubber;
+			if (in(h, 4.30, 4.42) && in(x0, -.40, -.24)) return Mat::Rubber;                      // flush handle
 			return Mat::Paint;
-		}, false, 3);
-		// End caps.
-		for (int end = 0; end < 2; ++end)
+		};
+		m.grid(NX, NT, section, skin, false, 1);
+
+		// Bumpers fill the open ends exactly: a patch whose border is the last body section.
+		auto bumper = [&](bool rear) {
+			const int nu = 121, nv = 41;
+			const double end = rear ? NX - 1 : 0;
+			auto edge = [&](double t) { size_t k = 0; while (k + 2 < V.size() && V[k + 1] > t) ++k; return section(end, double(k) + (V[k] - t) / (V[k] - V[k + 1])); };
+			std::vector<Vec3> top, bottom, right, left;
+			for (int i = 0; i < nu; ++i) { const double a = lerpd(-1, 1, double(i) / (nu - 1)); top.push_back(edge(4 * a)); bottom.push_back(edge(signd(a) * (9 - 2 * std::fabs(a)))); }
+			for (int j = 0; j < nv; ++j) { const double b = double(j) / (nv - 1); right.push_back(edge(7 - 3 * b)); left.push_back(edge(-(7 - 3 * b))); }
+			auto pick = [](const std::vector<Vec3>& k, double i) { const size_t a = std::min(k.size() - 2, size_t(i)); return k[a] + (k[a + 1] - k[a]) * (i - double(a)); };
+			auto pos = [=](double i, double j) {
+				const double u = i / (nu - 1), v = j / (nv - 1), a = std::fabs(2 * u - 1);
+				Vec3 q = pick(bottom, i) * (1 - v) + pick(top, i) * v + pick(left, j) * (1 - u) + pick(right, j) * u
+					- (bottom.front() * ((1 - u) * (1 - v)) + bottom.back() * (u * (1 - v)) + top.front() * ((1 - u) * v) + top.back() * (u * v));
+				q.x = sweep(rear ? kTail : kNose, std::fabs(q.y));
+				const double out = rear ? -1 : 1;
+				q.x += out * .030 * std::sin(kPi * v) * (1 - std::pow(a, 6));
+				double cut = 0;
+				if (!rear)
+				{
+					if (a < .555 && v > .16 && v < .515) cut = .120;               // main intake
+					if (a < .335 && in(v, .70, .775)) cut = .030;                  // upper slot
+					if (in(a, .655, .925) && v > .20 && v < .665) cut = .085 * smooth01((a - .60) / .2); // brake ducts
+				}
+				else
+				{
+					if (a < .955 && v > .735 && v < .915) cut = .038;              // lamp panel
+					if (a < .755 && v < .365) cut = .110;                          // diffuser mouth
+					if (in(a, .800, .930) && v > .33 && v < .665) cut = .050;      // wheel-well outlets
+				}
+				q.x -= out * cut;
+				return q;
+			};
+			m.grid(nu, nv, pos, [&](const Vec3&, double i, double j) {
+				const double a = std::fabs(2 * i / (nu - 1) - 1), v = j / (nv - 1);
+				if (!rear)
+				{
+					if ((a < .567 && in(v, .149, .526)) || (in(a, .649, .934) && in(v, .199, .676))) return Mat::Carbon;
+					if (v < .101 || (a < .342 && in(v, .685, .790))) return Mat::Carbon;
+					return Mat::Paint;
+				}
+				if (a < .967 && in(v, .724, .926)) return a < .934 && in(v, .80, .851) ? Mat::TailLight : Mat::Window;
+				if (a < .767 && v < .376) return Mat::Carbon;
+				if (in(a, .783, .934) && in(v, .324, .676)) return Mat::Carbon;
+				return v < .15 ? Mat::Carbon : Mat::Paint;
+			}, rear, 0);
+			return pos;
+		};
+		const auto front = bumper(false);
+		const auto back = bumper(true);
+		auto bars = [&](Mat k, const auto& pos, double i0, double i1, double j, int n, double depth, const Vec3& half) {
+			for (int s = 0; s < n; ++s)
+			{
+				const Vec3 a = pos(lerpd(i0, i1, double(s) / n), j), b = pos(lerpd(i0, i1, double(s + 1) / n), j), ay = (b - a).norm();
+				const Vec3 ax = ay.cross(Z).norm();
+				m.box(k, (a + b) * .5 + X * depth, ax, ay, ax.cross(ay), {half.x, (b - a).len() * .5 + .002, half.z});
+			}
+		};
+		for (int k = 0; k < 4; ++k) bars(Mat::Rubber, front, 28, 92, 8.5 + 3.2 * k, 12, .055, {.016, 0, .0035}); // intake slats
+		for (int k = 0; k < 3; ++k) for (int s = 0; s < 2; ++s) bars(Mat::Rubber, front, s ? 101 : 6, s ? 114 : 19, 12 + 4.5 * k, 3, .030, {.014, 0, .003});
+		for (int k = 0; k < 3; ++k) for (int s = 0; s < 2; ++s) bars(Mat::Rubber, back, s ? 109 : 6, s ? 114 : 11, 16 + 4.0 * k, 2, -.022, {.012, 0, .003});
+
+		// Lamp internals: three small LED modules a side in a bright bezel.
+		for (int s = -1; s <= 1; s += 2)
+			for (double h : {2.55, 2.92, 3.29})
+			{
+				size_t j = 0, i = 0;
+				while (V[j + 1] > s * h) ++j;
+				while (U[i + 1] > 2.150) ++i;
+				const Vec3 c = section(double(i), double(j)), n = (section(double(i), double(j) + s) - c).norm();
+				const Vec3 ay = n.y < 0 ? n * -1 : n, ax = ay.cross(Z).norm();
+				m.box(Mat::Rim, c + Z * .003, ax, ay, ax.cross(ay), {.016, .024, .004});
+				m.box(Mat::HeadLight, c + Z * .005, ax, ay, ax.cross(ay), {.009, .017, .004});
+			}
+		for (int s = -1; s <= 1; s += 2)
 		{
-			const int i = end ? NX - 1 : 0;
-			MeshPart& cp = m[Mat::Carbon];
-			const Vec3 mid = drop({end ? kTail : kNose, 0, end ? 0.55 : 0.26});
-			const int c = cp.add(mid, 0, 0);
-			for (int j = 0; j < NT; ++j) { const Vec3 q = section(i, j); cp.add(q, q.y, q.z); }
-			for (int j = 0; j + 1 < NT; ++j) end ? cp.tri(c, c + 2 + j, c + 1 + j) : cp.tri(c, c + 1 + j, c + 2 + j);
+			// Louvres in the bonnet exits and a blade in each cooling intake.
+			for (int k = 0; k < 4; ++k)
+			{
+				const double x = 1.41 + .055 * k;
+				const Vec3 ax = Vec3(.90, 0, .30).norm();
+				m.box(Mat::Carbon, drop({x, .247 * s, deck(x) - .016}), ax, Y, ax.cross(Y), {.022, .118, .002});
+			}
 		}
 
-		// Greenhouse.
-		const int GX = 81, GT = 33;
+		// Greenhouse. Lines: 0 centre, 1 roof, 2 rail crease, 3 waist, 4 tucked into the body.
+		static const std::vector<double> GU = lines(1.06, {{.985, 3}, {.965, 1}, {.16, 30}, {.135, 1}, {-.33, 17}, {-.39, 2}, {-.80, 14}, {-.82, 1}, {-1.02, 7}, {-1.62, 20}, {-1.64, 1}, {-1.86, 7}});
+		static const std::vector<double> GV = mirrored(lines(0, {{1, 6}, {1.74, 6}, {1.80, 1}, {2, 2}, {2.10, 1}, {2.16, 1}, {2.90, 9}, {2.96, 1}, {3, 1}, {4, 2}}));
+		const int GX = int(GU.size()), GT = int(GV.size());
 		auto shell = [&](double i, double j) {
-			const double x = lerpd(1.02, -2.0, i / double(GX - 1));
-			const double a = kPi * j / (GT - 1);
-			const double base = deck(x) - 0.05, h = std::max(0.0, roof(x) - base);
-			const double w = cabin(x);
-			const double zf = std::pow(std::sin(a), 0.62);
-			const double y = w * sgnPow(std::cos(a), 0.55) * (1.0 - 0.20 * zf);
-			return drop({x, y, base + h * zf});
+			const double x = at(GU, i), t = at(GV, j), h = std::fabs(t), top = roof(x), rt = railTop(x), wr = rail(x), wb = std::max(wr + .01, cabin(x)), b = belt(x);
+			const P2 c[5] = {{0, top}, {wr * .60, lerpd(rt, top, .74)}, {wr, rt}, {wb, b}, {wb + .006, b - .09}};
+			static const double tight[5] = {1, 1, .45, .25, .3};
+			const P2 q = loft(c, tight, 5, h);
+			// The screen's base bows forward, as laminated glass does.
+			return drop({x + .10 * smooth01((x - .1) / .9) * (.35 - std::pow(q.y / .62, 2)), (t < 0 ? -1 : 1) * q.y, q.z});
 		};
-		auto skin = [&](const Vec3& q) {
-			const double z = q.z + cg, x = q.x, ay = std::fabs(q.y);
-			const double top = roof(x);
-			if (x > 0.06 && z > deck(x) + 0.012 && ay < 0.60) return Mat::Glass;               // windscreen
-			if (x > 0.06 && x < 0.62 && ay >= 0.60 && ay < 0.64) return Mat::Paint;             // A pillar
-			if (x < 0.55 && x > -0.86 && ay > 0.50 && z < top - 0.09 && z > deck(x) + 0.02)
-				return x < -0.36 && x > -0.43 ? Mat::Carbon : Mat::Glass;                        // door / quarter glass
-			if (x < -0.86 && x > -1.62 && ay < 0.40) return Mat::Glass;                          // rear screen
-			if (ay > 0.10 && ay < 0.26) return Mat::Accent;
+		auto glazing = [&](const Vec3&, double i, double j) {
+			const double x = at(GU, i), h = std::fabs(at(GV, j));
+			if (x > .135)
+			{
+				if (h < 1.74 && in(x, .16, .965)) return Mat::Glass;
+				if (h < 2.10) return Mat::Window;                              // black frit and pillar
+			}
+			if (h > 2.90 && h < 3) return Mat::Rubber;                       // waist seal
+			const double tail = -1.05 + .22 * (h - 2.1);                     // quarter light sweeps up to a point
+			if (in(h, 2.10, 2.96) && x < .74 && x > tail - .03)
+				return in(x, -.39, -.33) || h < 2.16 || x < tail ? Mat::Window : Mat::Glass;
+			if (h < 1.80 && in(x, -1.64, -.80)) return h < 1.74 && in(x, -1.62, -.82) ? Mat::Glass : Mat::Window;
 			return Mat::Paint;
 		};
-		m.grid(GX, GT, shell, skin, false, 3);
+		m.grid(GX, GT, shell, glazing, false, 2);
 		{
 			// Headlining: the same shell seen from inside, minus the glass.
-			Mesh in;
-			in.grid(GX, GT, shell, [&](const Vec3& q) { return skin(q) == Mat::Glass ? Mat::Glass : Mat::Interior; }, true, 2);
-			MeshPart &a = in[Mat::Interior], &b = m[Mat::Interior];
+			Mesh lining;
+			lining.grid(GX, GT, shell, [&](const Vec3& q, double i, double j) { return glazing(q, i, j) == Mat::Glass ? Mat::Glass : Mat::Interior; }, true, 1);
+			MeshPart &a = lining[Mat::Interior], &b = m[Mat::Interior];
 			const int base = int(b.v.size());
-			for (size_t i = 0; i < a.v.size(); ++i) b.add(a.v[i], a.uv[2 * i], a.uv[2 * i + 1]);
+			for (size_t i = 0; i < a.v.size(); ++i) b.add(a.v[i] - Z * .006, a.uv[2 * i], a.uv[2 * i + 1]);
 			for (int i : a.idx) b.idx.push_back(base + i);
 		}
 		cockpit(m, cg);
 
-		const Vec3 X(1, 0, 0), Y(0, 1, 0), Z(0, 0, 1);
-		// Wheel-arch lips hide the cut line and read as wide-body flares.
+		// Slim rolled lip around each wheel opening.
 		for (int side = -1; side <= 1; side += 2)
 			for (double wx : {fx, rx})
 			{
-				const double y = (halfWidth(wx) - 0.012) * side;
 				std::vector<std::pair<double, double>> ring;
-				for (int k = 0; k <= 8; ++k)
-				{
-					const double a = -2.0 * kPi * k / 8 + kPi;
-					ring.emplace_back(0.034 * std::cos(a), archR + 0.004 + 0.022 * std::sin(a));
-				}
-				m.lathe(Mat::Carbon, drop({wx, y, axleZ}), ring, 40, -0.32, kPi + 0.32);
+				for (int k = 0; k <= 8; ++k) { const double a = -2.0 * kPi * k / 8 + kPi; ring.emplace_back(0.018 * std::cos(a), archR + 0.004 + 0.011 * std::sin(a)); }
+				m.lathe(Mat::Carbon, drop({wx, (halfWidth(wx) - 0.010) * side, axleZ}), ring, 56, -0.42, kPi + 0.42);
 			}
 		// Splitter, following the plan shape of the nose.
 		{
 			const int n = 41;
-			auto lip = [&](double j, double out, double z) {
-				const double t = lerpd(-1, 1, j / double(n - 1));
-				return drop({kNose - 0.05 + out - 0.40 * std::pow(std::fabs(t), 3.2), t * (0.90 + out), z});
-			};
 			m.grid(4, n, [&](double i, double j) {
-				const double out = i < 0.5 || i > 2.5 ? -0.45 : 0.075;
-				return lip(j, out, i < 1.5 ? 0.092 : 0.070);
+				const double t = lerpd(-1, 1, j / double(n - 1)), out = i < 0.5 || i > 2.5 ? -0.45 : 0.038;
+				return drop({sweep(kNose, .92 * std::fabs(t)) + out, t * (0.90 + std::max(0.0, out) * .6), i < 1.5 ? 0.112 : 0.092});
 			}, [](const Vec3&) { return Mat::Carbon; }, true);
-			for (int s = -1; s <= 1; s += 2) // dive planes
-				for (int k = 0; k < 2; ++k)
-				{
-					const Vec3 ax = Vec3(-0.92, 0.16 * s, 0.34).norm();
-					const Vec3 ay = Vec3(0.16 * s, 0.98, 0.0).norm();
-					m.box(Mat::Carbon, drop({2.03 - 0.03 * k, 0.955 * s, 0.30 + 0.13 * k}), ax, ay, ax.cross(ay).norm(), {0.13, 0.055, 0.005});
-				}
+			for (int s = -1; s <= 1; s += 2) // stays
+				m.box(Mat::Steel, drop({kNose - .015, .30 * s, .150}), {.004, .004, .045});
 		}
 		for (int s = -1; s <= 1; s += 2) // side skirts
-			m.box(Mat::Carbon, drop({0.12, 0.885 * s, 0.092}), {0.86, 0.085, 0.014});
+		{
+			m.box(Mat::Carbon, drop({0.12, 0.900 * s, 0.106}), {0.86, 0.075, 0.009});
+			m.box(Mat::Carbon, drop({-0.70, 0.972 * s, 0.150}), {0.075, 0.004, 0.050});
+		}
 		// Diffuser and strakes.
 		{
 			const Vec3 ax = Vec3(0.93, 0, -0.30).norm();
-			m.box(Mat::Carbon, drop({-2.03, 0, 0.165}), ax, Y, ax.cross(Y), {0.33, 0.74, 0.010});
-			for (int k = -3; k <= 3; ++k) m.box(Mat::Carbon, drop({-2.12, 0.22 * k, 0.165}), {0.19, 0.006, 0.055});
+			m.box(Mat::Carbon, drop({-1.98, 0, 0.180}), ax, Y, ax.cross(Y), {0.27, 0.66, 0.008});
+			for (int k = -3; k <= 3; ++k) m.box(Mat::Carbon, drop({-2.02, 0.19 * k, 0.215}), {0.15, 0.004, 0.055});
 		}
-		// Full-width tail light, rear panel details, exhausts.
-		m.box(Mat::TailLight, drop({kTail - 0.004, 0, 0.735}), {0.014, 0.80, 0.017});
-		for (int s = -1; s <= 1; s += 2) m.box(Mat::TailLight, drop({kTail - 0.004, 0.74 * s, 0.665}), {0.014, 0.10, 0.030});
-		m.box(Mat::TailLight, drop({kTail - 0.01, 0, 0.30}), {0.014, 0.05, 0.030});
+		// Rain light and twin exhausts.
+		m.box(Mat::TailLight, drop({kTail - 0.022, 0, 0.455}), {0.008, 0.045, 0.012});
 		for (int s = -1; s <= 1; s += 2)
-			for (int k = 0; k < 16; ++k) // tubes along X
+			for (int k = 0; k < 24; ++k) // tubes along X
 			{
-				const double a = 2 * kPi * k / 16, b = 2 * kPi * (k + 1) / 16;
-				const Vec3 c = drop({kTail - 0.05, 0.085 * s, 0.42});
+				const double a = 2 * kPi * k / 24, b = 2 * kPi * (k + 1) / 24;
+				const Vec3 c = drop({kTail - 0.055, 0.30 * s, 0.400});
 				const Vec3 ra(0, std::cos(a), std::sin(a)), rb(0, std::cos(b), std::sin(b));
-				m.quad(Mat::Steel, c + ra * .055, c + rb * .055, c + rb * .055 + X * .12, c + ra * .055 + X * .12);
-				m.quad(Mat::Steel, c + rb * .046, c + ra * .046, c + ra * .046 + X * .12, c + rb * .046 + X * .12);
-				m.quad(Mat::Steel, c + rb * .055, c + ra * .055, c + ra * .046, c + rb * .046);
+				m.quad(Mat::Steel, c + ra * .050, c + rb * .050, c + rb * .050 + X * .20, c + ra * .050 + X * .20);
+				m.quad(Mat::Interior, c + rb * .043, c + ra * .043, c + ra * .043 + X * .20, c + rb * .043 + X * .20);
+				m.quad(Mat::Steel, c + rb * .050, c + ra * .050, c + ra * .043, c + rb * .043);
 			}
 		// Rear wing: cambered aerofoil, endplates, swan-neck supports from above.
 		{
 			auto foil = [&](double cx, double cz, double chord, double pitch, double span) {
-				const int n = 25;
+				const int n = 33;
 				m.grid(2, n, [&](double i, double j) {
 					const double a = 2 * kPi * j / (n - 1);
 					const double u = 0.5 * (1 + std::cos(a)); // 1 trailing .. 0 leading
@@ -406,61 +513,61 @@ public:
 					return drop({cx + lx * std::cos(pitch) - lz * std::sin(pitch), (i > 0.5 ? 1 : -1) * span, cz - lx * std::sin(pitch) + lz * std::cos(pitch)});
 				}, [](const Vec3&) { return Mat::Carbon; }, true);
 			};
-			foil(-1.99, 1.225, 0.33, 0.13, 0.92);
-			foil(-2.30, 1.285, 0.10, 0.55, 0.92);
+			foil(-1.96, 1.185, 0.28, 0.12, 0.88);
 			for (int s = -1; s <= 1; s += 2)
 			{
-				m.box(Mat::Accent, drop({-2.18, 0.925 * s, 1.20}), {0.225, 0.006, 0.125});
-				const Vec3 a = drop({-1.72, 0.36 * s, 0.90}), b = drop({-1.98, 0.36 * s, 1.31}), c = drop({-2.12, 0.36 * s, 1.27});
+				// Endplate with a cut-back lower corner.
+				const double y = .885 * s;
+				const Vec3 e[5] = {drop({-1.93, y, 1.225}), drop({-2.27, y, 1.265}), drop({-2.27, y, 1.115}), drop({-2.17, y, 1.055}), drop({-1.95, y, 1.085})};
+				for (int f = -1; f <= 1; f += 2)
+				{
+					const Vec3 o = Y * (.004 * f);
+					for (int k = 1; k + 1 < 5; ++k)
+					{
+						MeshPart& c = m[Mat::Carbon];
+						const int q = c.add(e[0] + o, 0, 0); c.add(e[k] + o, 0, 1); c.add(e[k + 1] + o, 1, 1);
+						f > 0 ? c.tri(q, q + 1, q + 2) : c.tri(q, q + 2, q + 1);
+					}
+				}
+				for (int k = 0; k < 5; ++k) { const Vec3 a = e[k], b = e[(k + 1) % 5], o = Y * .004; m.quad(Mat::Carbon, a - o, b - o, b + o, a + o); }
+				m.box(Mat::Accent, drop({-2.10, y + .0046 * s, 1.170}), {.13, .0006, .006});
+				const Vec3 a = drop({-1.78, 0.34 * s, 0.89}), b = drop({-1.95, 0.34 * s, 1.245}), c = drop({-2.07, 0.34 * s, 1.215});
 				for (int k = 0; k < 2; ++k)
 				{
 					const Vec3 p0 = k ? b : a, p1 = k ? c : b;
 					const Vec3 az = (p1 - p0).norm(), ax = Y.cross(az).norm();
-					m.box(Mat::Carbon, (p0 + p1) * 0.5, ax, Y, az, {0.035, 0.009, (p1 - p0).len() * 0.5 + 0.015});
+					m.box(Mat::Carbon, (p0 + p1) * 0.5, ax, Y, az, {0.017, 0.006, (p1 - p0).len() * 0.5 + 0.010});
 				}
 			}
 		}
-		// Mirrors, roof scoop, antenna, wiper.
+		// Mirrors on slim stalks, roof fin, tow eye, wiper.
 		for (int s = -1; s <= 1; s += 2)
 		{
-			m.ellipsoid(Mat::Carbon, drop({0.46, 0.93 * s, 0.985}), {0.075, 0.10, 0.058});
-			const Vec3 az = Vec3(0, 0.80 * s, 0.35).norm(), ay = az.cross(X).norm();
-			m.box(Mat::Carbon, drop({0.46, 0.79 * s, 0.925}), X, ay, az, {0.022, 0.007, 0.10});
+			const Vec3 c = drop({0.50, 0.930 * s, 1.000});
+			MeshPart& shellPart = m[Mat::Paint];
+			const size_t from = shellPart.v.size();
+			m.ellipsoid(Mat::Paint, c, {0.085, 0.105, 0.052}, 24);
+			for (size_t k = from; k < shellPart.v.size(); ++k) shellPart.v[k].x = std::max(shellPart.v[k].x, c.x - .030); // flat back
+			m.box(Mat::Rim, c - X * .0305, {.001, .080, .036});
+			const Vec3 az = Vec3(-.10, 0.80 * s, 0.42).norm(), ay = az.cross(X).norm();
+			m.box(Mat::Carbon, drop({0.52, 0.795 * s, 0.935}), az.cross(ay) * -1, ay, az, {0.024, 0.005, 0.085});
 		}
-		m.ellipsoid(Mat::Carbon, drop({-0.22, 0, 1.235}), {0.20, 0.13, 0.045});
-		m.box(Mat::Carbon, drop({-0.62, 0.22, 1.31}), {0.006, 0.003, 0.10});
+		m.ellipsoid(Mat::Carbon, drop({-0.62, 0, 1.200}), {0.075, 0.010, 0.040}, 16);
 		{
-			const Vec3 ax = Vec3(-0.80, 0.12, 0.42).norm(), ay = Z.cross(ax).norm();
-			m.box(Mat::Carbon, drop({0.72, -0.10, 0.985}), ax, ay, ax.cross(ay), {0.26, 0.007, 0.007});
+			const Vec3 ax = Vec3(-0.86, 0.10, 0.36).norm(), ay = Z.cross(ax).norm();
+			m.box(Mat::Rubber, drop({0.70, -0.10, shellTop(.66, .10) + .012}), ax, ay, ax.cross(ay), {0.24, 0.006, 0.006});
 		}
 		m.finish();
 		return m;
 	}
 
-	/** Body section positions, nudged so a column of vertices falls on every shut line. */
-	static double station(double i, int n)
-	{
-		const double step = (kTail - kNose) / (n - 1);
-		double i0 = 0, x0 = kNose;
-		for (double x : {1.98, 1.86, 1.03, 0.50, -0.68, -1.98, kTail})
-		{
-			const double i1 = x == kTail ? n - 1 : std::round((x - kNose) / step);
-			if (i <= i1) return lerpd(x0, x, (i - i0) / (i1 - i0));
-			i0 = i1; x0 = x;
-		}
-		return kTail;
-	}
 	/** Height of the cabin shell above a point, body coordinates with the ground at zero. */
 	static double shellTop(double x, double y)
 	{
-		const double base = deck(x) - 0.05, h = std::max(0.0, roof(x) - base);
-		double best = base;
-		for (int k = 0; k <= 200; ++k)
-		{
-			const double a = 0.5 * kPi * k / 200, zf = std::pow(std::sin(a), 0.62);
-			if (cabin(x) * std::pow(std::cos(a), 0.55) * (1.0 - 0.20 * zf) >= std::fabs(y)) best = base + h * zf;
-		}
-		return best;
+		const double ay = std::fabs(y), wr = rail(x), wb = std::max(wr + .01, cabin(x)), rt = railTop(x);
+		if (ay < wr * .6) return lerpd(roof(x), lerpd(rt, roof(x), .74), ay / (wr * .6));
+		if (ay < wr) return lerpd(lerpd(rt, roof(x), .74), rt, (ay - wr * .6) / (wr * .4));
+		return lerpd(rt, belt(x) - .05, saturate((ay - wr) / (wb - wr)));
 	}
 
 	/** What shows through the glass: dash, wheel, seat, helmet and roll cage. */
@@ -511,25 +618,50 @@ public:
 	static Mesh wheel(const VehicleParams& p, bool left)
 	{
 		Mesh m;
-		const double R = p.wheelRadius, w = 0.155, r = 0.245;
-		m.lathe(Mat::Rubber, {}, {{-w + .02, r}, {-w, r + .03}, {-w - .004, R - .05}, {-w + .012, R - .014}, {-w + .035, R - .002}, {-.078, R}, {-.076, R - .007}, {-.066, R - .007}, {-.064, R}, {-.005, R}, {-.003, R - .007}, {.007, R - .007}, {.009, R}, {.066, R}, {.068, R - .007}, {.078, R - .007}, {.080, R}, {w - .035, R - .002}, {w - .012, R - .014}, {w + .004, R - .05}, {w, r + .03}, {w - .02, r}}, 56);
-		m.lathe(Mat::Accent, {}, {{w + .0050, R - .062}, {w + .0055, R - .048}}, 56, 0.2, 1.3); // sidewall flash
-		m.lathe(Mat::Accent, {}, {{w + .0050, R - .062}, {w + .0055, R - .048}}, 56, 0.2 + kPi, 1.3 + kPi);
+		const double R = p.wheelRadius, w = 0.155, r = 0.250;
+		m.lathe(Mat::Rubber, {}, {{-w + .02, r}, {-w, r + .02}, {-w - .004, R - .045}, {-w + .012, R - .014}, {-w + .035, R - .002}, {-.078, R}, {-.076, R - .007}, {-.066, R - .007}, {-.064, R}, {-.005, R}, {-.003, R - .007}, {.007, R - .007}, {.009, R}, {.066, R}, {.068, R - .007}, {.078, R - .007}, {.080, R}, {w - .035, R - .002}, {w - .012, R - .014}, {w + .004, R - .045}, {w + .003, R - .060}, {w + .006, R - .064}, {w, r + .02}, {w - .02, r}}, 72);
 		// Rim lip and barrel (inside faces).
-		m.lathe(Mat::Rim, {}, {{w - .022, r + .001}, {w - .002, r + .006}, {w + .002, r - .006}, {w - .012, r - .016}, {-w + .02, r - .022}, {-w + .01, r}}, 56);
-		m.lathe(Mat::Disc, {}, {{.012, .10}, {.012, .195}}, 48);
-		m.lathe(Mat::Disc, {}, {{-.020, .195}, {-.020, .10}}, 48);
-		m.lathe(Mat::Disc, {}, {{-.020, .195}, {.012, .195}}, 48);
-		m.lathe(Mat::Rim, {}, {{.02, .075}, {.085, .062}, {.098, .035}, {.100, .001}}, 24);
-		m.lathe(Mat::Caliper, {}, {{.100, .030}, {.128, .026}, {.130, .001}}, 6);
-		for (int k = 0; k < 10; ++k)
-			for (int s = -1; s <= 1; s += 2)
+		m.lathe(Mat::Rim, {}, {{w - .022, r + .001}, {w - .002, r + .006}, {w + .003, r + .001}, {w + .002, r - .006}, {w - .010, r - .012}, {w - .040, r - .018}, {-w + .02, r - .024}, {-w + .01, r}}, 72);
+		m.lathe(Mat::Interior, {}, {{-.060, .001}, {-.060, r - .010}}, 40); // closes the view through the wheel
+		m.lathe(Mat::Disc, {}, {{.012, .105}, {.012, .200}}, 56);
+		m.lathe(Mat::Disc, {}, {{-.020, .200}, {-.020, .105}}, 56);
+		m.lathe(Mat::Rubber, {}, {{-.020, .199}, {.012, .199}}, 56); // vented edge
+		m.lathe(Mat::Steel, {}, {{.013, .001}, {.030, .070}, {.013, .105}}, 32);
+		const Vec3 Yv(0, 1, 0);
+		for (int k = 0; k < 30; ++k) // cross-drilling
+		{
+			const double a = 2 * kPi * k / 30, q = .125 + .025 * (k % 3);
+			m.box(Mat::Rubber, Vec3(std::cos(a) * q, .0115, std::sin(a) * q), Vec3(std::cos(a), 0, std::sin(a)), Yv, Vec3(-std::sin(a), 0, std::cos(a)), {.0035, .001, .0035});
+		}
+		// Tapered spoke: rounded face, deep sides.
+		auto spoke = [&](const Vec3& a, const Vec3& b, double wa, double wb, double da, double db) {
+			const Vec3 z = (b - a).norm(), s = Yv.cross(z).norm(), o = z.cross(s).norm() * (z.cross(s).y > 0 ? 1 : -1);
+			auto ring = [&](const Vec3& c, double hw, double d, int k) {
+				const double u[6] = {-1, -.62, .62, 1, .80, -.80}, v[6] = {-.012, 0, 0, -.012, -d, -d};
+				return c + s * (u[k] * hw) + o * v[k];
+			};
+			for (int k = 0; k < 6; ++k)
 			{
-				const double a = 2 * kPi * k / 10, b = a + s * 0.115;
-				const Vec3 p0(std::cos(a) * .050, .086, std::sin(a) * .050), p1(std::cos(b) * (r - .012), w - .022, std::sin(b) * (r - .012));
-				const Vec3 az = (p1 - p0).norm(), ax = Vec3(0, 1, 0).cross(az).norm();
-				m.box(Mat::Rim, (p0 + p1) * .5, ax, az.cross(ax), az, {.0085, .011, (p1 - p0).len() * .5});
+				const int n = (k + 1) % 6;
+				const Vec3 p0 = ring(a, wa, da, k), p1 = ring(a, wa, da, n), p2 = ring(b, wb, db, n), p3 = ring(b, wb, db, k);
+				const Vec3 out = (p0 + p1 + p2 + p3) * .25 - ((a + b) * .5 - o * ((da + db) * .25));
+				(p1 - p0).cross(p3 - p0).dot(out) > 0 ? m.quad(Mat::Rim, p0, p1, p2, p3) : m.quad(Mat::Rim, p3, p2, p1, p0);
 			}
+		};
+		for (int k = 0; k < 7; ++k) // seven split spokes, dished inwards
+		{
+			const double a = 2 * kPi * k / 7;
+			auto on = [&](double b, double q, double y) { return Vec3(std::cos(b) * q, y, std::sin(b) * q); };
+			spoke(on(a, .040, .098), on(a, .135, .106), .026, .019, .040, .034);
+			for (int s = -1; s <= 1; s += 2) spoke(on(a + s * .035, .122, .105), on(a + s * .225, r - .008, w - .012), .0115, .0100, .032, .024);
+		}
+		m.lathe(Mat::Rim, {}, {{.050, .062}, {.092, .060}, {.100, .052}, {.100, .030}}, 32);
+		m.lathe(Mat::Carbon, {}, {{.100, .031}, {.110, .029}, {.113, .022}, {.113, .001}}, 28); // centre cap
+		for (int k = 0; k < 5; ++k)
+		{
+			const double a = 2 * kPi * (k + .5) / 5;
+			m.box(Mat::Steel, Vec3(std::cos(a) * .043, .100, std::sin(a) * .043), {.0055, .008, .0055});
+		}
 		m.finish();
 		if (left) m.mirrorY();
 		return m;
@@ -774,6 +906,203 @@ public:
 		return m;
 	}
 
+	/** Pit complex beside the start straight: garages, glazed hospitality floor, roof plant, race control tower and apron. */
+	void pitBuilding(Mesh& m) const
+	{
+		const double B = t.barrier(), bay = 8.0, D = 14.0;
+		const int bays = 19;
+		const Vec3 o = t.pointAt(std::fmod(t.length - 30.0, t.length), B + 9.0), e = t.pointAt(-30.0 + bays * bay, B + 9.0);
+		const Vec3 F = (e - o).norm(), R = Vec3(-F.y, F.x, 0).norm() * (Vec3(-F.y, F.x, 0).dot(t.pointAt(20, B + 20) - t.pointAt(20, B + 9)) > 0 ? 1 : -1), Z = F.cross(R).norm() * (F.cross(R).z > 0 ? 1 : -1);
+		// a: along the straight, d: away from the track, z: up from the garage floor.
+		auto P = [&](double a, double d, double z) { return o + F * a + R * d + Z * z; };
+		auto box = [&](Mat k, double a0, double a1, double d0, double d1, double z0, double z1) {
+			m.box(k, P((a0 + a1) / 2, (d0 + d1) / 2, (z0 + z1) / 2), F, Z.cross(F), Z, {(a1 - a0) / 2, (d1 - d0) / 2, (z1 - z0) / 2});
+		};
+		// A flat panel facing `out`, whichever way the corners run.
+		auto panel = [&](Mat k, const Vec3& a, const Vec3& b, const Vec3& c, const Vec3& d, const Vec3& out) {
+			(b - a).cross(d - a).dot(out) > 0 ? m.quad(k, a, b, c, d) : m.quad(k, d, c, b, a);
+		};
+		auto post = [&](Mat k, double a, double d, double z0, double z1, double r, int seg) {
+			for (int i = 0; i < seg; ++i)
+			{
+				const double u = 2 * kPi * i / seg, v = 2 * kPi * (i + 1) / seg;
+				const Vec3 n0 = F * std::cos(u) + R * std::sin(u), n1 = F * std::cos(v) + R * std::sin(v), c = P(a, d, z0), c2 = P(a, d, z1);
+				panel(k, c + n0 * r, c + n1 * r, c2 + n1 * r, c2 + n0 * r, n0 + n1);
+				panel(k, c2, c2 + n0 * r, c2 + n1 * r, c2, Z);
+			}
+		};
+		static const unsigned char font[10] = {0x3f, 0x06, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 0x07, 0x7f, 0x6f}; // seven-segment strokes
+		auto digit = [&](int n, double a, double z, double h, double d) {
+			const double w = h * .5, s = h * .075; // seen from the track, so it reads towards -F or +F to suit
+			const double dir = F.cross(Z).dot(R) > 0 ? 1 : -1;
+			const double seg[7][4] = {{0, 1, w / 2, s}, {.5, .75, s, h / 4}, {.5, .25, s, h / 4}, {0, 0, w / 2, s}, {-.5, .25, s, h / 4}, {-.5, .75, s, h / 4}, {0, .5, w / 2, s}};
+			for (int k = 0; k < 7; ++k)
+				if (font[n] >> k & 1)
+				{
+					const double c = a + dir * seg[k][0] * w, q = z + seg[k][1] * h;
+					box(Mat::Accent, c - seg[k][2], c + seg[k][2], d - .012, d, q - seg[k][3], q + seg[k][3]);
+				}
+		};
+		Rng g(41);
+		const double L = bays * bay, floor2 = 4.6, roofZ = 8.6;
+
+		// Apron, drain and floor slab.
+		box(Mat::Concrete, -6, L + 6, -7.6, D + 1, -.9, .04);
+		box(Mat::Steel, -6, L + 6, -3.3, -3.05, .035, .046);
+		box(Mat::BoardYellow, -2, L + 2, -1.55, -1.43, .035, .046);
+		for (int i = 0; i < bays; ++i)
+		{
+			const double a = i * bay, a0 = a + .75, a1 = a + bay - .75, top = 3.45, back = 8.0;
+			// Pier with a shadow gap and downpipe, lintel above the opening.
+			box(Mat::Building, a - .75, a + .75, 0, .5, 0, floor2 - .35);
+			box(Mat::Carbon, a - .02, a + .02, -.004, .01, 0, floor2 - .35);
+			post(Mat::Steel, a + .45, -.07, .1, floor2 - .3, .05, 6);
+			box(Mat::Rubber, a - .76, a + .76, -.02, .02, .04, .30);
+			box(Mat::Building, a0, a1, 0, .5, top, floor2 - .35);
+			// Open garage: walls, ceiling, light strips.
+			panel(Mat::Building, P(a0, .5, 0), P(a0, back, 0), P(a0, back, top + .3), P(a0, .5, top + .3), F);
+			panel(Mat::Building, P(a1, .5, 0), P(a1, back, 0), P(a1, back, top + .3), P(a1, .5, top + .3), F * -1);
+			panel(Mat::Building, P(a0, back, 0), P(a1, back, 0), P(a1, back, top + .3), P(a0, back, top + .3), R * -1);
+			panel(Mat::Interior, P(a0, .5, top + .3), P(a1, .5, top + .3), P(a1, back, top + .3), P(a0, back, top + .3), Z * -1);
+			const double pick = g.next01();
+			const double open = pick < .55 ? 1.0 : pick < .72 ? .45 : 0.0;
+			if (open > 0)
+			{
+				for (int k = 0; k < 3; ++k) box(Mat::LitWindow, a0 + .5, a1 - .5, 1.6 + 2.2 * k, 1.75 + 2.2 * k, top + .20, top + .27);
+				box(Mat::Carbon, a0 + .3, a1 - .3, back - .75, back - .02, .04, 1.0); // tool chests and worktop
+				box(Mat::Steel, a0 + .28, a1 - .28, back - .78, back - .02, 1.0, 1.05);
+				for (int k = 0; k < 6; ++k) box(Mat::Steel, a0 + .5 + k * .98, a0 + 1.35 + k * .98, back - .77, back - .75, .62, .66);
+				box(i % 3 ? Mat::BoardBlue : Mat::Seat, a0 + .3, a1 - .3, back - .04, back - .01, 1.9, 3.1); // team board
+				for (int k = 0; k < 2; ++k)
+					if (g.next01() < .7) // tyre stacks
+						for (int n = 0; n < 4; ++n) { post(Mat::TyreWall, k ? a1 - .55 : a0 + .55, 3.2 + 1.0 * k, .05 + n * .31, .33 + n * .31, .34, 14); post(Mat::Rim, k ? a1 - .55 : a0 + .55, 3.2 + 1.0 * k, .33 + n * .31, .335 + n * .31, .22, 10); }
+				if (g.next01() < .6) { box(Mat::KerbRed, a0 + .15, a0 + .75, 5.2, 6.1, .12, 1.05); box(Mat::Rubber, a0 + .15, a0 + .75, 5.2, 6.1, .04, .12); }
+			}
+			// Sectional door: ribs, a glazed strip, runners.
+			const double bottom = .05 + open * (top - .55);
+			for (double z = top; z > bottom + .05; z -= .30)
+			{
+				const double lo = std::max(bottom, z - .285);
+				const bool pane = !open && std::fabs(z - 2.25) < .16;
+				box(pane ? Mat::Window : Mat::Steel, a0, a1, .22, .27, lo, z);
+				box(Mat::Carbon, a0, a1, .235, .27, lo - .015, lo);
+			}
+			for (double x : {a0 + .03, a1 - .03}) box(Mat::Carbon, x - .05, x + .05, .17, .29, 0, top);
+			// Garage number on a dark plate, wall light.
+			const double c = a + bay / 2; const int n = i + 1;
+			box(Mat::Carbon, c - .62, c + .62, -.03, 0, 3.56, 4.18);
+			const double dir = F.cross(Z).dot(R) > 0 ? 1 : -1;
+			digit(n / 10, c - .24 * dir, 3.67, .40, -.032); digit(n % 10, c + .24 * dir, 3.67, .40, -.032);
+			box(Mat::LampGlow, a - .12, a + .12, -.10, -.02, 3.35, 3.42);
+			box(Mat::Carbon, a - .15, a + .15, -.12, 0, 3.42, 3.50);
+
+			// Hospitality floor: set-back glass wall behind a balcony.
+			for (int k = 0; k < 5; ++k)
+			{
+				const double p0 = a + k * 1.6;
+				box(g.next01() < .16 ? Mat::LitWindow : Mat::Window, p0 + .04, p0 + 1.56, 1.80, 1.84, floor2 + .12, roofZ - .75);
+				box(Mat::Carbon, p0 - .04, p0 + .04, 1.70, 1.86, floor2, roofZ - .70);
+			}
+			box(Mat::Carbon, a, a + bay, 1.74, 1.86, floor2 + 2.35, floor2 + 2.42);
+			for (int k = 0; k < 4; ++k) // balustrade
+			{
+				const double p0 = a + k * 2.0;
+				box(Mat::Steel, p0 - .025, p0 + .025, -.52, -.47, floor2, floor2 + 1.08);
+				for (int w = 0; w < 4; ++w) box(Mat::Steel, p0, p0 + 2.0, -.503, -.489, floor2 + .22 + .19 * w, floor2 + .235 + .19 * w);
+			}
+			if (i % 2 == 0) post(Mat::Steel, a, -.30, floor2, roofZ - .28, .075, 10);
+		}
+		box(Mat::Building, L - .75, L + .75, 0, .5, 0, floor2 - .35); // last pier
+		// Slabs, handrail, soffit lights, roof edge.
+		box(Mat::Concrete, -.9, L + .9, -.60, D, floor2 - .35, floor2);
+		box(Mat::Carbon, -.95, L + .95, -.64, -.60, floor2 - .30, floor2 - .06);
+		box(Mat::Steel, -.9, L + .9, -.53, -.46, floor2 + 1.08, floor2 + 1.13);
+		box(Mat::Building, -.9, L + .9, 1.75, D, roofZ - .72, roofZ - .28);
+		box(Mat::Building, -2.2, L + 2.2, -2.1, D + .6, roofZ - .28, roofZ);
+		box(Mat::Carbon, -2.24, L + 2.24, -2.14, -2.08, roofZ - .34, roofZ + .10);
+		for (int i = 0; i < bays * 2; ++i) box(Mat::LitWindow, i * 4.0 + 1.7, i * 4.0 + 2.3, .3, .42, roofZ - .30, roofZ - .275);
+		// Upper parapet, rear and end walls with panel joints, doors and a stair.
+		for (double z : {roofZ}) { box(Mat::Building, -2.2, L + 2.2, D + .35, D + .6, z, z + .7); box(Mat::Building, -2.2, -1.95, 2.2, D + .6, z, z + .7); box(Mat::Building, L + 1.95, L + 2.2, 2.2, D + .6, z, z + .7); }
+		box(Mat::Building, -.9, L + .9, D - .25, D, 0, roofZ - .28);
+		for (int end = 0; end < 2; ++end)
+		{
+			const double a = end ? L + .75 : -.9, s = end ? 1 : -1, face = end ? L + .9 : -.9;
+			box(Mat::Building, a, a + .15, .5, D, 0, floor2 - .35);
+			box(Mat::Building, a, a + .15, 1.84, D, floor2, roofZ - .72);
+			for (double d : {3.5, 6.5, 9.5, 12.5}) box(Mat::Carbon, face - .012, face + .012, d - .012, d + .012, 0, roofZ - .72);
+			box(Mat::Carbon, face - .03, face + .03, 4.4, 5.4, .04, 2.15);
+			box(Mat::Window, face - .035, face + .035, 7.3, 8.7, floor2 + .9, floor2 + 2.3);
+			for (int k = 0; k < 16; ++k) // outside stair to the balcony
+			{
+				const double q = face + s * (.35 + .0), d = 13.2 - k * .30;
+				box(Mat::Steel, std::min(q, q + s * 1.1), std::max(q, q + s * 1.1), d, d + .29, (k + 1) * floor2 / 16 - .04, (k + 1) * floor2 / 16);
+				if (k % 3 == 0) post(Mat::Steel, q + s * 1.1, d + .15, (k + 1) * floor2 / 16, (k + 1) * floor2 / 16 + 1.0, .02, 5);
+			}
+		}
+		// Roof plant: air handlers with louvres, ducts, vents, rail.
+		for (int i = 0; i < 9; ++i)
+		{
+			const double a = 6 + i * 13.5 + g.range(-2, 2), d = g.range(5, 8.5), l = g.range(1.2, 2.2);
+			box(Mat::Steel, a - l, a + l, d, d + 2.2, roofZ + .25, roofZ + 1.75);
+			box(Mat::Concrete, a - l - .15, a + l + .15, d - .15, d + 2.35, roofZ, roofZ + .25);
+			for (int k = 0; k < 7; ++k) box(Mat::Carbon, a - l + .15, a + l - .15, d - .02, d, roofZ + .42 + .18 * k, roofZ + .52 + .18 * k);
+			post(Mat::Carbon, a - l * .5, d + 1.1, roofZ + 1.75, roofZ + 1.90, .5, 14);
+			if (i % 2) box(Mat::Steel, a + l, a + l + 3.2, d + .7, d + 1.3, roofZ + .5, roofZ + 1.0);
+			post(Mat::Steel, a + l + 1.2, d + 3.4, roofZ, roofZ + 1.3, .11, 8);
+		}
+		// Race control tower: core, raked glass, wrap-around deck, mast.
+		{
+			const double a0 = L - 27, a1 = L - 13, d0 = -.4, d1 = 10, z1 = roofZ, z2 = 14.2, z3 = 17.4;
+			box(Mat::Building, a0 + .6, a1 - .6, d0 + 1.4, d1 - .6, z1, z2);
+			for (int f = 0; f < 2; ++f)
+			{
+				const double z = z1 + .75 + f * 2.6;
+				for (int k = 0; k < 7; ++k)
+				{
+					const double p0 = a0 + 1.0 + k * 1.72;
+					box(g.next01() < .3 ? Mat::LitWindow : Mat::Window, p0, p0 + 1.55, d0 + 1.34, d0 + 1.41, z, z + 1.5);
+					box(Mat::Carbon, p0 - .03, p0 + 1.58, d0 + 1.28, d0 + 1.41, z - .08, z);
+				}
+			}
+			box(Mat::Concrete, a0 - .9, a1 + .9, d0 - .3, d1 + .6, z2, z2 + .3);
+			box(Mat::Carbon, a0 - .94, a1 + .94, d0 - .34, d0 - .3, z2 + .03, z2 + .24);
+			box(Mat::Interior, a0 + .5, a1 - .5, d0 + 1.2, d1 - .4, z2 + .3, z2 + 1.1);
+			// Glass leans outwards so controllers see the track without reflections.
+			const Vec3 lo[4] = {P(a0 + .5, d0 + 1.2, z2 + 1.1), P(a1 - .5, d0 + 1.2, z2 + 1.1), P(a1 - .5, d1 - .4, z2 + 1.1), P(a0 + .5, d1 - .4, z2 + 1.1)};
+			const Vec3 hi[4] = {P(a0 - .1, d0 + .6, z3), P(a1 + .1, d0 + .6, z3), P(a1 + .1, d1 + .2, z3), P(a0 - .1, d1 + .2, z3)};
+			const Vec3 out[4] = {R * -1, F, R, F * -1};
+			for (int s = 0; s < 4; ++s)
+			{
+				const int n = (s + 1) % 4, panes = s % 2 ? 6 : 8;
+				panel(Mat::Window, lo[s], lo[n], hi[n], hi[s], out[s]);
+				for (int k = 0; k <= panes; ++k)
+				{
+					const Vec3 p0 = lo[s] + (lo[n] - lo[s]) * (double(k) / panes), p1 = hi[s] + (hi[n] - hi[s]) * (double(k) / panes), az = (p1 - p0).norm(), ax = az.cross(out[s]).norm();
+					m.box(Mat::Carbon, (p0 + p1) * .5, ax, az.cross(ax), az, {.035, .05, (p1 - p0).len() * .5});
+				}
+			}
+			box(Mat::Building, a0 - .9, a1 + .9, d0 - .2, d1 + 1, z3, z3 + .35);
+			box(Mat::Carbon, a0 - .94, a1 + .94, d0 - .24, d0 - .2, z3 + .05, z3 + .42);
+			for (int k = 0; k <= 8; ++k) box(Mat::Steel, a0 - .85 + k * 1.96, a0 - .81 + k * 1.96, d0 - .24, d0 - .20, z2 + .3, z2 + 1.35);
+			for (int k = 0; k < 3; ++k) box(Mat::Steel, a0 - .85, a1 + .85, d0 - .235, d0 - .205, z2 + .62 + .35 * k, z2 + .65 + .35 * k);
+			post(Mat::Steel, a0 + 4, 5, z3, z3 + 6.5, .07, 8);
+			for (int k = 0; k < 3; ++k) box(Mat::Steel, a0 + 3.2 - k * .1, a0 + 4.8 + k * .1, 4.98, 5.02, z3 + 3 + k * 1.1, z3 + 3.04 + k * 1.1);
+			box(Mat::Steel, a0 + 8, a0 + 10.4, 4, 6, z3 + .35, z3 + 1.5);
+			box(Mat::TailLight, a0 + 3.93, a0 + 4.07, 4.93, 5.07, z3 + 6.5, z3 + 6.65);
+		}
+		// Timing stands on the apron, one to every third garage.
+		for (int i = 1; i < bays; i += 3)
+		{
+			const double a = i * bay + 2, d = -6.7;
+			box(Mat::Carbon, a, a + 3.4, d, d + .7, .04, 1.05);
+			box(Mat::BoardBlue, a, a + 3.4, d + .70, d + .72, .20, .95);
+			for (int k = 0; k < 4; ++k) box(Mat::Window, a + .15 + k * .80, a + .85 + k * .80, d + .28, d + .33, 1.35, 1.80);
+			for (double x : {a + .06, a + 3.34}) box(Mat::Steel, x - .04, x + .04, d + .05, d + .13, 1.05, 2.55);
+			box(Mat::Building, a - .25, a + 3.65, d - .35, d + 1.5, 2.55, 2.63);
+			for (int k = 0; k < 3; ++k) { post(Mat::Steel, a + .7 + k, d + 1.15, .04, .78, .03, 6); post(Mat::Rubber, a + .7 + k, d + 1.15, .78, .86, .19, 12); }
+		}
+	}
+
 	/** One-off structures around the start line plus braking boards all the way round. */
 	Mesh landmarks() const
 	{
@@ -820,16 +1149,7 @@ public:
 			const Vec3 ax = f, ay = (r + Z * .16).norm();
 			m.box(Mat::Building, o - r * 6.8 + Z * 12.0, ax, ay, ax.cross(ay), {28, 8.4, .14});
 		}
-		if (!city)
-		{
-			const Vec3 o = frame(20, B + 16, f, r);
-			m.box(Mat::Building, o + Z * 4.2, f, r, Z, {105, 7, 5.2});
-			m.box(Mat::Window, o - r * 7.02 + Z * 6.9, f, r, Z, {103, .05, 1.25});
-			m.box(Mat::Concrete, o - r * 1.6 + Z * 9.6, f, r, Z, {107, 9.4, .22});
-			for (int k = 0; k < 26; ++k) m.box(k % 2 ? Mat::Seat : Mat::BoardBlue, o + f * (-100 + k * 8.0) - r * 7.04 + Z * 1.9, f, r, Z, {3.3, .06, 2.1});
-			m.box(Mat::Building, o + f * 84 + Z * 14.5, f, r, Z, {9, 6, 5.2});
-			m.box(Mat::Window, o + f * 84 + Z * 16.3, f, r, Z, {9.1, 6.1, 1.4});
-		}
+		if (!city) pitBuilding(m);
 		// Braking boards: 150 / 100 / 50 m before every heavy stop.
 		for (int zone : brakingZones())
 			for (int k = 0; k < 3; ++k)
@@ -872,8 +1192,19 @@ public:
 		const TrackPoint q = t.sample(x, y);
 		const double a = std::fabs(q.lateral), B = t.barrier();
 		if (a < B - 3.0) return q.height - 1.2;
-		if (a < B + 4.0) return q.height - 0.12;
-		return q.height;
+		double z = a < B + 4.0 ? q.height - 0.12 : q.height;
+		if (t.info.theme != Theme::NeonCoast && q.lateral > 0 && a < B + 41)
+		{
+			// Level ground under the pit complex, graded back into the hill behind it.
+			const double sd = q.s > t.length * .5 ? q.s - t.length : q.s;
+			const double in = smooth01((B + 41 - a) / 14) * smooth01((sd + 62) / 18) * smooth01((160 - sd) / 18);
+			if (in > 0)
+			{
+				const double z0 = t.pointAt(t.length - 30, B + 9).z, z1 = t.pointAt(122, B + 9).z;
+				z = lerpd(z, lerpd(z0, z1, saturate((sd + 30) / 152)) - .14, in);
+			}
+		}
+		return z;
 	}
 
 	/** Terrain tile; bounds() gives the area to cover. */

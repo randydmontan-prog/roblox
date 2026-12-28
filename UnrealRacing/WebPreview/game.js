@@ -86,7 +86,7 @@ function grime(mat, flake) {
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vO;' + NOISE)
       .replace('#include <color_fragment>', `#include <color_fragment>
 float low=clamp(1.-(vO.y+.25)/.45,0.,1.);float film=clamp(low*low*(.3+fbm(vO*5.))*.8+clamp(fbm(vO*2.1)-.66,0.,1.),0.,1.);
-${flake ? 'float fc=clamp(dot(normalize(vNormal),normalize(vViewPosition)),0.,1.);diffuseColor.rgb=diffuseColor.rgb*mix(.55,1.06,fc)+step(.965,h3(floor(vO*420.)))*.10*(diffuseColor.rgb+.25)*smoothstep(14.,4.,length(vViewPosition));' : ''}
+${flake ? 'float fc=clamp(dot(normalize(vNormal),normalize(vViewPosition)),0.,1.);diffuseColor.rgb=diffuseColor.rgb*mix(.55,1.06,fc)+step(.965,h3(floor(vO*420.)))*.05*(diffuseColor.rgb+.25)*smoothstep(14.,4.,length(vViewPosition));' : ''}
 diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.10,.08,.06),film*.5);`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor=clamp(roughnessFactor+film*.4+(fbm(vO*11.)-.5)*.10,.03,1.);');
   };
