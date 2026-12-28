@@ -1,0 +1,85 @@
+// Included by core_tests.cpp. Validates generated geometry and, with an argument-free
+// run, writes scene.bin for the optional preview renderer.
+static double signedVolume(const Mesh& m, Mat only)
+{
+	double v = 0; const MeshPart& p = m.part[int(only)];
+	for (size_t i = 0; i < p.idx.size(); i += 3) v += p.v[size_t(p.idx[i])].dot(p.v[size_t(p.idx[i + 1])].cross(p.v[size_t(p.idx[i + 2])])) / 6;
+	return v;
+}
+static void audit(const char* name, const Mesh& m, double loT, double hiT)
+{
+	size_t bad = 0;
+	for (const MeshPart& p : m.part)
+	{
+		for (int i : p.idx) if (i < 0 || size_t(i) >= p.v.size()) ++bad;
+		for (const Vec3& v : p.v) if (!std::isfinite(v.x + v.y + v.z)) ++bad;
+		for (const Vec3& n : p.n) if (std::fabs(n.len() - 1) > 1e-3) ++bad;
+		if (p.n.size() != p.v.size() || p.uv.size() != 2 * p.v.size()) ++bad;
+	}
+	char b[96]; snprintf(b, sizeof b, "%s: triangles", name); within(b, double(m.triangles()), loT, hiT);
+	snprintf(b, sizeof b, "%s: bad indices/verts/normals", name); within(b, double(bad), 0, 0);
+}
+static void dump(std::ofstream& o, uint32_t group, const Mesh& m)
+{
+	for (int k = 0; k < kMatCount; ++k)
+	{
+		const MeshPart& p = m.part[k];
+		if (p.idx.empty()) continue;
+		const uint32_t h[4] = {group, uint32_t(k), uint32_t(p.v.size()), uint32_t(p.idx.size())};
+		o.write(reinterpret_cast<const char*>(h), 16);
+		for (size_t i = 0; i < p.v.size(); ++i) { const float f[6] = {float(p.v[i].x), float(p.v[i].y), float(p.v[i].z), float(p.n[i].x), float(p.n[i].y), float(p.n[i].z)}; o.write(reinterpret_cast<const char*>(f), 24); }
+		o.write(reinterpret_cast<const char*>(p.idx.data()), std::streamsize(p.idx.size() * 4));
+	}
+}
+static void carMeshTests()
+{
+	puts("\n-- car geometry");
+	VehicleParams vp;
+	std::ofstream o("car.bin", std::ios::binary);
+	const Mesh body = CarMesh::body(vp), wr = CarMesh::wheel(vp, false), wl = CarMesh::wheel(vp, true);
+	audit("car body", body, 20000, 160000); audit("wheel", wr, 2000, 12000);
+	within("tyre faces outward (volume > 0)", signedVolume(wr, Mat::Rubber), 0.01, 0.2);
+	within("mirrored tyre faces outward", signedVolume(wl, Mat::Rubber), 0.01, 0.2);
+	dump(o, 0, body); dump(o, 1, wr); dump(o, 2, wl);
+}
+
+static void circuitMeshTests(const Track& t, int id)
+{
+	printf("\n-- circuit geometry: %s\n", t.info.name);
+	VehicleParams vp;
+	char file[32]; snprintf(file, sizeof file, "map%d.bin", id);
+	std::ofstream o(file, std::ios::binary);
+	const TrackMesh tm(t);
+	double up = 1e9; size_t total = 0;
+	for (int i = 0; i < t.count(); i += 60)
+	{
+		const int to = std::min(i + 60, t.count());
+		const Mesh r = tm.roadChunk(i, to), d = tm.detailChunk(i, to);
+		for (Mat k : {Mat::Asphalt, Mat::Grass, Mat::Gravel, Mat::Sand, Mat::Sidewalk, Mat::KerbRed}) for (const Vec3& n : r.part[int(k)].n) up = std::min(up, n.z);
+		total += r.triangles() + d.triangles();
+		if (i == 0) { audit("road chunk", r, 500, 20000); audit("detail chunk", d, 500, 90000); }
+		dump(o, 3, r); dump(o, 3, d);
+	}
+	within("road surfaces never face down: min normal z", up, 0.0, 1.0);
+	const Mesh lm = tm.landmarks(), tr = tm.scenery(7);
+	audit("landmarks", lm, 1000, 60000); audit("scenery", tr, 50000, 700000);
+	double x0, y0, x1, y1; tm.bounds(420, x0, y0, x1, y1);
+	const double cell = 8; const Mesh te = tm.terrain(x0, y0, int((x1 - x0) / cell), int((y1 - y0) / cell), cell);
+	audit("terrain", te, 50000, 200000);
+	dump(o, 3, lm); dump(o, 3, tr); dump(o, 3, te);
+	// The terrain grid must never poke through the road.
+	double poke = -1e9;
+	for (Mat gm : {Mat::Grass, Mat::Sand, Mat::Sidewalk, Mat::Rock}) { const MeshPart& g = te.part[int(gm)];
+	for (size_t i = 0; i < g.idx.size(); i += 3)
+	{
+		const Vec3 c = (g.v[size_t(g.idx[i])] + g.v[size_t(g.idx[i + 1])] + g.v[size_t(g.idx[i + 2])]) * (1 / 3.0);
+		const TrackPoint q = t.sample(c.x, c.y);
+		if (std::fabs(q.lateral) < t.halfWidth + 1.5) poke = std::max(poke, c.z - q.height);
+	} }
+	within("terrain stays below the road by (m)", -poke, 0.1, 3);
+	within("whole circuit triangles", double(total + lm.triangles() + tr.triangles() + te.triangles()), 1e5, 2e6);
+	std::ofstream j(std::string("cars") + char('0' + id) + ".json"); // grid layout for the preview
+	j << "[";
+	for (int i = 0; i < 8; ++i) { Vec3 f, u; const Vec3 p = t.pointAt(t.length - 12 - 9.0 * i, i & 1 ? 2.8 : -2.8, &f, &u); const Quat q = Quat::fromFrame(f, u); const Vec3 c = p + u * vp.cgHeight; j << (i ? "," : "") << "[" << c.x << "," << c.y << "," << c.z << "," << q.x << "," << q.y << "," << q.z << "," << q.w << "]"; }
+	j << "]";
+}
