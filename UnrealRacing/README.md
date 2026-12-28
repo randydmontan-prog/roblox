@@ -6,7 +6,9 @@ An original street racer for Unreal Engine 5.9: three circuits, four event types
 
 ## Open it
 
-Install Unreal Engine 5.9 (Epic Games Launcher) and Visual Studio 2022 17.14 or newer with the C++ game workload. Then double-click `ApexGT.uproject`, let it build, wait for the first-run script, and press Play. Steps and controls: `Vault/Setup.md`.
+On Windows, double-click **`Install and Play.bat`**. It installs Visual Studio's C++ tools and the Epic launcher, builds the game, bakes the maps, tests the frame rate, picks a graphics preset and starts the game. You only sign in to Epic and press Install for Unreal Engine 5.9; the script waits. If something fails, the errors are copied to your clipboard.
+
+Allow roughly 150 GB of free space. Manual steps and controls: `Vault/Setup.md`.
 
 ## Bake
 

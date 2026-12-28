@@ -14,5 +14,6 @@ def _when_ready(_delta):
         apex_build_materials.run()
 
 
-if not unreal.SystemLibrary.get_command_line().lower().count("-run="):
+_command = unreal.SystemLibrary.get_command_line().lower()
+if "-run=" not in _command and "-executepythonscript" not in _command and "-game" not in _command:
     _handle = unreal.register_slate_post_tick_callback(_when_ready)

@@ -8,7 +8,17 @@
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
 #include "InputCoreTypes.h"
+#include "TimerManager.h"
 #include "Kismet/GameplayStatics.h"
+#include "Kismet/KismetSystemLibrary.h"
+#include "Misc/CommandLine.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Parse.h"
+#include "Misc/Paths.h"
+#include "UnrealClient.h"
+#if WITH_EDITOR
+#include "ShaderCompiler.h"
+#endif
 
 namespace
 {
@@ -48,6 +58,16 @@ void AApexGameMode::BeginPlay()
 	Setup.garage.cash = Profile->Cash;
 	for (int32 I = 0; I < apex::Garage::PartCount; ++I) Setup.garage.level[I] = FMath::Clamp(Profile->Upgrades[I], 0, 3);
 
+	bBenchmark = FParse::Param(FCommandLine::Get(), TEXT("ApexBenchmark"));
+	if (bBenchmark)
+	{
+		Setup.map = 0; // the densest scenery
+		Setup.laps = 20;
+		Profile->Graphics = 2;
+		bLoadIntoMenu = false;
+		for (const TCHAR* Name : {TEXT("r.VSync"), TEXT("t.MaxFPS")})
+			if (IConsoleVariable* V = IConsoleManager::Get().FindConsoleVariable(Name)) V->Set(0.f, ECVF_SetByGameSetting);
+	}
 	ApplyGraphics();
 
 	const apex::VehicleParams Params;
@@ -202,7 +222,14 @@ void AApexGameMode::Tick(float DeltaSeconds)
 		Cars[I]->ReadPhysics(Slot);
 		Session.onImpact(Slot, Cars[I]->ConsumeImpact());
 	}
-	const apex::DriverInput In = ReadDriver(PC);
+	apex::DriverInput In = ReadDriver(PC);
+	if (bBenchmark)
+	{
+		apex::CarSlot& Me = Session.player();
+		In = Autopilot.update(Session.track, Me.v, Me.here, {}, Dt);
+		if (Autopilot.wantsReset) Session.recoverPlayer();
+		RunBenchmark(DeltaSeconds);
+	}
 	if (Pressed(PC, {EKeys::R, EKeys::Gamepad_FaceButton_Top}) && Screen == EScreen::Driving) Session.recoverPlayer();
 	if (Pressed(PC, {EKeys::C, EKeys::Gamepad_FaceButton_Left})) Cars[0]->NextCamera();
 	Session.think(In, Dt);
@@ -227,6 +254,44 @@ void AApexGameMode::Tick(float DeltaSeconds)
 	const float Lap = float(Session.player().entry.bestLap);
 	if (Lap > 0.f && (Best <= 0.f || Lap < Best)) { Best = Lap; Save(); }
 	if (Session.state == apex::Session::State::Finished && !bPaidOut) FinishEvent();
+}
+
+void AApexGameMode::RunBenchmark(float DeltaSeconds)
+{
+#if WITH_EDITOR
+	if (GShaderCompilingManager && GShaderCompilingManager->IsCompiling()) { BenchmarkClock = 0.0; return; }
+#endif
+	constexpr double WarmUp = 12.0, Measure = 40.0;
+	static const TCHAR* const Names[] = {TEXT("Performance"), TEXT("Balanced"), TEXT("Quality")};
+	BenchmarkClock += DeltaSeconds;
+	if (BenchmarkClock < WarmUp) { FrameMs.Reset(); return; }
+	FrameMs.Add(DeltaSeconds * 1000.f);
+	if (BenchmarkClock < WarmUp + Measure) return;
+
+	FrameMs.Sort();
+	double Sum = 0.0;
+	for (float Ms : FrameMs) Sum += Ms;
+	const double Average = Sum / FrameMs.Num(), Slow = FrameMs[FMath::Min(FrameMs.Num() - 1, FrameMs.Num() * 95 / 100)];
+	const int32 Level = Profile->Graphics;
+	const bool bHolds = Slow <= 16.7;
+	BenchmarkReport += FString::Printf(TEXT("%s: %.0f fps average, 95%% of frames within %.1f ms\n"), Names[Level], 1000.0 / Average, Slow);
+	FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / FString::Printf(TEXT("Benchmark_%s.png"), Names[Level]), false, false);
+	BenchmarkClock = 0.0;
+	if (!bHolds && Level > 0)
+	{
+		--Profile->Graphics;
+		ApplyGraphics();
+		return;
+	}
+	Save();
+	BenchmarkReport += FString::Printf(TEXT("Chosen: %s%s\n"), Names[Level], bHolds ? TEXT("") : TEXT(" (still under 60 fps)"));
+	FFileHelper::SaveStringToFile(BenchmarkReport, *(FPaths::ProjectSavedDir() / TEXT("Benchmark.txt")));
+	bBenchmark = false;
+	// Leave time for the last screenshot to be written.
+	FTimerHandle Timer;
+	GetWorldTimerManager().SetTimer(Timer, FTimerDelegate::CreateWeakLambda(this, [this] {
+		UKismetSystemLibrary::QuitGame(this, GetWorld()->GetFirstPlayerController(), EQuitPreference::Quit, false);
+	}), 3.f, false);
 }
 
 void AApexGameMode::FinishEvent()

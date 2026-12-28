@@ -1,5 +1,7 @@
 # Setup
 
+**Quick way:** double-click `Install and Play.bat` in `UnrealRacing/`. The steps below do the same by hand.
+
 1. Install the **Epic Games Launcher** and sign in. Under *Unreal Engine > Library*, install **5.9**.
 2. Install **Visual Studio 2022** (17.14 or newer) with *Desktop development with C++* and *Game development with C++*.
 3. Get this repository and open `UnrealRacing/`.

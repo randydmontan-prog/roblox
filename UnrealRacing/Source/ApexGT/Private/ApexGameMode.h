@@ -40,6 +40,8 @@ private:
 	void Change(int32 Step);
 	apex::DriverInput ReadDriver(const APlayerController* PC);
 	void FinishEvent();
+	/** -ApexBenchmark: drives itself, times each preset, keeps the best that holds 60 fps, then quits. */
+	void RunBenchmark(float DeltaSeconds);
 	void Save();
 
 	apex::Session Session;
@@ -50,6 +52,12 @@ private:
 	UPROPERTY() FApexCarMeshes Meshes;
 	UPROPERTY() TObjectPtr<UApexSave> Profile;
 	TArray<uint32> SeenTeleports;
+
+	apex::Driver Autopilot;
+	TArray<float> FrameMs;
+	FString BenchmarkReport;
+	double BenchmarkClock = 0.0;
+	bool bBenchmark = false;
 
 	EScreen Screen = EScreen::Loading;
 	int32 Row = 0, LoadingFrames = 2;
