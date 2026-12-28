@@ -1,0 +1,309 @@
+#include "ApexCar.h"
+
+#include "ApexBridge.h"
+#include "ApexEngineAudio.h"
+#include "Camera/CameraComponent.h"
+#include "Components/BoxComponent.h"
+#include "Components/PointLightComponent.h"
+#include "Components/SpotLightComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "PhysicalMaterials/PhysicalMaterial.h"
+
+using namespace ApexBridge;
+
+namespace
+{
+	const TCHAR* const PaintHex[] = {TEXT("D42A17"), TEXT("1450B8"), TEXT("E8AE08"), TEXT("0C7D4C"), TEXT("DC5E12"), TEXT("23272E"), TEXT("6C249C"), TEXT("DADEE2")};
+	constexpr int32 PaintCount = UE_ARRAY_COUNT(PaintHex);
+}
+
+AApexCar::AApexCar()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.TickGroup = TG_PostPhysics; // camera follows the solved position
+
+	// Centred on the centre of mass. The underside sits 16 cm up so only the tyres,
+	// simulated in the core, touch the road in normal driving.
+	Chassis = CreateDefaultSubobject<UBoxComponent>(TEXT("Chassis"));
+	Chassis->InitBoxExtent(FVector(226.0, 95.0, 28.0));
+	Chassis->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+	Chassis->SetCollisionObjectType(ECC_Vehicle);
+	Chassis->SetCollisionResponseToAllChannels(ECR_Block);
+	Chassis->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+	Chassis->SetNotifyRigidBodyCollision(true);
+	Chassis->SetEnableGravity(false); // gravity is part of the core simulation
+	Chassis->BodyInstance.bUseCCD = true;
+	Chassis->SetLinearDamping(0.f);
+	Chassis->SetAngularDamping(0.f);
+	SetRootComponent(Chassis);
+
+	auto MakeMesh = [this](const TCHAR* Name) {
+		UStaticMeshComponent* C = CreateDefaultSubobject<UStaticMeshComponent>(Name);
+		C->SetupAttachment(Chassis);
+		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		return C;
+	};
+	BodyMesh = MakeMesh(TEXT("Body"));
+	Wheels.Add(MakeMesh(TEXT("WheelFL")));
+	Wheels.Add(MakeMesh(TEXT("WheelFR")));
+	Wheels.Add(MakeMesh(TEXT("WheelRL")));
+	Wheels.Add(MakeMesh(TEXT("WheelRR")));
+	Flame = MakeMesh(TEXT("Flame"));
+	Flame->SetCastShadow(false);
+	Flame->SetVisibility(false);
+
+	Camera = CreateDefaultSubobject<UCameraComponent>(TEXT("Camera"));
+	Camera->SetupAttachment(Chassis);
+	Camera->SetUsingAbsoluteLocation(true);
+	Camera->SetUsingAbsoluteRotation(true);
+
+	HeadLight = CreateDefaultSubobject<USpotLightComponent>(TEXT("HeadLight"));
+	HeadLight->SetupAttachment(Chassis);
+	HeadLight->SetRelativeLocationAndRotation(FVector(212, 0, 20), FRotator(-3.5, 0, 0));
+	HeadLight->SetIntensityUnits(ELightUnits::Candelas);
+	HeadLight->SetIntensity(9000.f);
+	HeadLight->SetAttenuationRadius(11000.f);
+	HeadLight->SetInnerConeAngle(10.f);
+	HeadLight->SetOuterConeAngle(32.f);
+	HeadLight->SetLightColor(FLinearColor(1.f, 0.95f, 0.86f));
+
+	NitroLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("NitroLight"));
+	NitroLight->SetupAttachment(Chassis);
+	NitroLight->SetRelativeLocation(FVector(-262, 0, 0));
+	NitroLight->SetLightColor(FLinearColor(0.2f, 0.6f, 1.f));
+	NitroLight->SetAttenuationRadius(700.f);
+	NitroLight->SetCastShadows(false);
+	NitroLight->SetIntensity(0.f);
+
+	for (int32 I = 0; I < 2; ++I)
+	{
+		UPointLightComponent* B = CreateDefaultSubobject<UPointLightComponent>(I ? TEXT("BeaconBlue") : TEXT("BeaconRed"));
+		B->SetupAttachment(Chassis);
+		B->SetRelativeLocation(FVector(-35, I ? 32 : -32, 98));
+		B->SetLightColor(I ? FLinearColor(0.05f, 0.15f, 1.f) : FLinearColor(1.f, 0.03f, 0.03f));
+		B->SetAttenuationRadius(2600.f);
+		B->SetCastShadows(false);
+		B->SetIntensity(0.f);
+		Beacons.Add(B);
+	}
+
+	Audio = CreateDefaultSubobject<UApexEngineAudio>(TEXT("Audio"));
+	Audio->SetupAttachment(Chassis);
+}
+
+void AApexCar::BeginPlay()
+{
+	Super::BeginPlay();
+	Chassis->OnComponentHit.AddDynamic(this, &AApexCar::OnBodyHit);
+}
+
+void AApexCar::Setup(const FApexCarMeshes& Meshes, const apex::CarSlot& Slot, int32 PaintIndex, bool bNight, bool bFirstPersonOwner)
+{
+	bPlayer = bFirstPersonOwner;
+	bPolice = Slot.police;
+	MassKg = float(Slot.v.p.mass);
+
+	BodyMesh->SetStaticMesh(Meshes.Body);
+	for (int32 I = 0; I < Meshes.BodyKinds.Num(); ++I)
+	{
+		const apex::Mat Kind = Meshes.BodyKinds[I];
+		UMaterialInstanceDynamic* M = MakeMaterial(this, Kind);
+		if (Kind == apex::Mat::Paint) PaintMaterial = M;
+		if (Kind == apex::Mat::Accent && bPolice)
+			M->SetVectorParameterValue(TEXT("Color"), FLinearColor::FromSRGBColor(FColor::FromHex(TEXT("12337A"))));
+		if (Kind == apex::Mat::TailLight) TailLight = M;
+		BodyMesh->SetMaterial(I, M);
+	}
+	SetPaint(PaintIndex);
+	for (int32 W = 0; W < 4; ++W)
+	{
+		Wheels[W]->SetStaticMesh((W & 1) ? Meshes.WheelRight : Meshes.WheelLeft);
+		for (int32 I = 0; I < Meshes.WheelKinds.Num(); ++I) Wheels[W]->SetMaterial(I, MakeMaterial(this, Meshes.WheelKinds[I]));
+	}
+	if (UStaticMesh* Cone = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cone.Cone")))
+	{
+		Flame->SetStaticMesh(Cone);
+		Flame->SetMaterial(0, MakeMaterial(this, apex::Mat::NeonCyan));
+		Flame->SetRelativeRotation(FRotator(90, 0, 0)); // tip points backwards
+	}
+
+	UPhysicalMaterial* Slippery = NewObject<UPhysicalMaterial>(this);
+	Slippery->Friction = 0.12f; // glance off walls instead of sticking to them
+	Slippery->Restitution = 0.18f;
+	Chassis->SetPhysMaterialOverride(Slippery);
+	Chassis->SetSimulatePhysics(true);
+	Chassis->SetMassOverrideInKg(NAME_None, MassKg, true);
+
+	HeadLight->SetVisibility(bNight);
+	HeadLight->SetCastShadows(bPlayer);
+	Audio->Start();
+	Teleport(Slot);
+	SetCarActive(Slot.active);
+}
+
+void AApexCar::SetPaint(int32 PaintIndex)
+{
+	if (PaintMaterial) PaintMaterial->SetVectorParameterValue(TEXT("Color"), FLinearColor::FromSRGBColor(FColor::FromHex(bPolice ? TEXT("EEF1F4") : PaintHex[PaintIndex % PaintCount])));
+}
+
+void AApexCar::SetFrozen(bool bFrozen, const apex::CarSlot& Slot)
+{
+	if (IsHidden()) return;
+	Chassis->SetSimulatePhysics(!bFrozen);
+	if (!bFrozen)
+	{
+		Teleport(Slot);
+		return;
+	}
+	apex::SynthTargets Silent;
+	Silent.gain = 0.f;
+	Audio->SetTargets(Silent);
+}
+
+void AApexCar::SetCarActive(bool bActive)
+{
+	if (IsHidden() == !bActive && Chassis->IsSimulatingPhysics() == bActive) return;
+	SetActorHiddenInGame(!bActive);
+	SetActorEnableCollision(bActive);
+	Chassis->SetSimulatePhysics(bActive);
+	if (!bActive)
+	{
+		apex::SynthTargets Silent;
+		Silent.gain = 0.f;
+		Audio->SetTargets(Silent);
+		for (UPointLightComponent* B : Beacons) B->SetIntensity(0.f);
+	}
+}
+
+void AApexCar::ReadPhysics(apex::CarSlot& Slot) const
+{
+	apex::RigidState& B = Slot.v.body;
+	B.pos = FromUE(Chassis->GetComponentLocation());
+	B.rot = FromUE(Chassis->GetComponentQuat());
+	B.vel = FromUE(Chassis->GetPhysicsLinearVelocity());
+	const FVector W = Chassis->GetPhysicsAngularVelocityInRadians();
+	B.angVel = apex::Vec3(W.X, W.Y, W.Z);
+}
+
+void AApexCar::Teleport(const apex::CarSlot& Slot)
+{
+	const apex::RigidState& B = Slot.v.body;
+	SetActorLocationAndRotation(ToUE(B.pos), ToUE(B.rot), false, nullptr, ETeleportType::TeleportPhysics);
+	Chassis->SetPhysicsLinearVelocity(ToUE(B.vel));
+	Chassis->SetPhysicsAngularVelocityInRadians(DirToUE(B.angVel));
+	bSnapCamera = true;
+}
+
+void AApexCar::Drive(apex::CarSlot& Slot, float DeltaSeconds)
+{
+	apex::Vehicle& V = Slot.v;
+	const apex::RigidState Before = V.body;
+	V.advance(DeltaSeconds);
+	const apex::Vec3 Accel = (V.body.vel - Before.vel) * (1.0 / DeltaSeconds);
+	const apex::Vec3 Spin = (V.body.angVel - Before.angVel) * (1.0 / DeltaSeconds);
+	Chassis->AddForce(ToUE(Accel), NAME_None, true);
+	Chassis->AddTorqueInRadians(DirToUE(Spin), NAME_None, true);
+}
+
+void AApexCar::UpdateVisuals(const apex::CarSlot& Slot, float DeltaSeconds, float Volume)
+{
+	const apex::Vehicle& V = Slot.v;
+	SpeedMs = float(V.speed);
+	DriftAngle = float(V.driftAngle);
+	bNitro = V.nitroActive;
+
+	double Squeal = 0, Rumble = 0;
+	for (int32 I = 0; I < 4; ++I)
+	{
+		const apex::WheelState& W = V.wheel[I];
+		apex::Vec3 Hub = V.wheelAnchor(I);
+		Hub.z = W.hubDrop;
+		const FQuat Rotation = FQuat(FVector::ZAxisVector, W.steer) * FQuat(FVector::YAxisVector, W.spin);
+		Wheels[I]->SetRelativeLocationAndRotation(ToUE(Hub), Rotation);
+		if (!W.contact) continue;
+		Squeal = FMath::Max(Squeal, apex::saturate((W.tire.saturation - 1.0) / 1.5) * apex::saturate(W.tire.slipSpeed / 6.0));
+		if (W.surface == apex::Surface::Kerb) Rumble = 0.6;
+	}
+	if (TailLight) TailLight->SetScalarParameterValue(TEXT("GlowStrength"), V.input.brake > 0.05 ? 70.f : 12.f);
+
+	Flame->SetVisibility(bNitro);
+	NitroLight->SetIntensity(bNitro ? FMath::FRandRange(6000.f, 11000.f) : 0.f);
+	if (bNitro)
+	{
+		const double Length = FMath::FRandRange(0.35, 0.65);
+		Flame->SetRelativeLocation(FVector(-236.0 - 50.0 * Length, 0, -2));
+		Flame->SetRelativeScale3D(FVector(0.13, 0.13, Length));
+	}
+	if (bPolice)
+	{
+		const bool bRed = FMath::Fmod(GetWorld()->GetTimeSeconds() * 4.5 + Slot.number * 0.13, 1.0) < 0.5;
+		Beacons[0]->SetIntensity(bRed ? 60000.f : 0.f);
+		Beacons[1]->SetIntensity(bRed ? 0.f : 60000.f);
+	}
+
+	apex::SynthTargets T;
+	T.rpm = float(V.rpm());
+	T.load = float(V.appliedThrottle);
+	T.squeal = float(Squeal);
+	T.speed = bPlayer ? SpeedMs : 0.f;
+	T.rumble = float(Rumble);
+	T.gain = (bPlayer ? 0.8f : 0.65f) * Volume;
+	T.siren = bPolice ? 1.f : 0.f;
+	Audio->SetTargets(T);
+
+	if (bPlayer) Shake = FMath::Max(Shake * FMath::Exp(-6.f * DeltaSeconds), FMath::Min(1.f, float(Slot.impact) / 12.f));
+}
+
+void AApexCar::OnBodyHit(UPrimitiveComponent*, AActor*, UPrimitiveComponent*, FVector NormalImpulse, const FHitResult& Hit)
+{
+	if (Hit.ImpactNormal.Z > 0.7) return; // bottoming out on the road is not a crash
+	PendingImpact = FMath::Max(PendingImpact, float(NormalImpulse.Size() / (MassKg * 100.0))); // kg cm/s -> m/s
+}
+
+void AApexCar::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	if (!bPlayer) return;
+	if (bShowroom)
+	{
+		const double A = GetWorld()->GetTimeSeconds() * 0.22;
+		const FVector Target = Chassis->GetComponentLocation();
+		const FVector At = Target + FVector(FMath::Cos(A) * 560.0, FMath::Sin(A) * 560.0, 75.0 + 35.0 * FMath::Sin(A * 1.7));
+		// Aim left of the car so it sits clear of the menu panel.
+		const FRotator Look = (Target - At).Rotation() - FRotator(0, 13, 0);
+		Camera->SetWorldLocationAndRotation(At, Look);
+		Camera->SetFieldOfView(52.f);
+		bSnapCamera = true;
+		return;
+	}
+
+	const FTransform Car = Chassis->GetComponentTransform();
+	if (CameraMode < 2)
+	{
+		// Chase: follows a blend of heading and travel direction, so slides show off the car.
+		const FVector Forward = Car.GetUnitAxis(EAxis::X);
+		const FVector Behind = FVector(Forward.X, Forward.Y, 0).GetSafeNormal().RotateAngleAxis(FMath::RadiansToDegrees(DriftAngle) * 0.55, FVector::UpVector);
+		const double Distance = (CameraMode ? 760.0 : 540.0) + SpeedMs * 1.2;
+		const FVector WantPos = Car.GetLocation() - Behind * Distance + FVector(0, 0, CameraMode ? 235.0 : 165.0);
+		const FVector WantAim = Car.GetLocation() + Behind * 700.0 + FVector(0, 0, 55.0);
+		const double A = bSnapCamera ? 1.0 : 1.0 - FMath::Exp(-11.0 * DeltaSeconds);
+		const double B = bSnapCamera ? 1.0 : 1.0 - FMath::Exp(-16.0 * DeltaSeconds);
+		bSnapCamera = false;
+		CameraPos = FMath::Lerp(CameraPos, WantPos, A);
+		CameraAim = FMath::Lerp(CameraAim, WantAim, B);
+		CameraPos = Car.GetLocation() + (CameraPos - Car.GetLocation()).GetClampedToMaxSize(Distance + 260.0);
+	}
+	else
+	{
+		CameraPos = Car.TransformPosition(CameraMode == 2 ? FVector(55, 0, 92) : FVector(238, 0, 12));
+		CameraAim = Car.TransformPosition(FVector(3000, 0, 40));
+		bSnapCamera = true;
+	}
+	const double Jitter = Shake * 11.0 + FMath::Max(0.0, SpeedMs - 55.0) * 0.05;
+	const FVector Eye = CameraPos + FMath::VRand() * Jitter;
+	Camera->SetWorldLocationAndRotation(Eye, (CameraAim - Eye).Rotation());
+	const float Fov = 72.f + SpeedMs * 0.17f + (bNitro ? 10.f : 0.f);
+	Camera->SetFieldOfView(FMath::FInterpTo(Camera->FieldOfView, Fov, DeltaSeconds, 5.f));
+}

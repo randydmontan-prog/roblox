@@ -1,0 +1,270 @@
+"""Builds Neon Redline's materials and bakes its maps. Runs in the Unreal Editor.
+
+Tools > Execute Python Script > this file (init_unreal.py also runs it on first open).
+Safe to run again: everything under /Game/Generated is rebuilt.
+"""
+import os
+import unreal
+
+GEN = "/Game/Generated"
+TEX = "/Game/Textures"
+MEL = unreal.MaterialEditingLibrary
+EAL = unreal.EditorAssetLibrary
+P = unreal.MaterialProperty
+TOOLS = unreal.AssetToolsHelpers.get_asset_tools()
+
+
+def import_textures():
+    folder = os.path.join(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_content_dir()), "Textures")
+    tasks = []
+    for name in sorted(os.listdir(folder)):
+        if name.lower().endswith(".jpg"):
+            t = unreal.AssetImportTask()
+            t.filename, t.destination_path = os.path.join(folder, name), TEX
+            t.automated = t.replace_existing = t.save = True
+            tasks.append(t)
+    TOOLS.import_asset_tasks(tasks)
+    for name in ("Asphalt", "Grass", "Sand", "Rock", "Concrete"):
+        n = unreal.load_asset(f"{TEX}/T_{name}_N")
+        n.set_editor_property("srgb", False)
+        n.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_NORMALMAP)
+        EAL.save_loaded_asset(n)
+
+
+class Graph:
+    """Small helper: one material, with short calls for the node types used here."""
+
+    def __init__(self, name):
+        path = f"{GEN}/{name}"
+        if EAL.does_asset_exist(path):
+            self.m = unreal.load_asset(path)
+            MEL.delete_all_material_expressions(self.m)
+        else:
+            self.m = TOOLS.create_asset(name, GEN, unreal.Material, unreal.MaterialFactoryNew())
+        self.y = 0
+
+    def node(self, cls, **props):
+        e = MEL.create_material_expression(self.m, getattr(unreal, "MaterialExpression" + cls), -700, self.y)
+        self.y += 130
+        for k, v in props.items():
+            e.set_editor_property(k, v)
+        return e
+
+    def scalar(self, name, value):
+        return self.node("ScalarParameter", parameter_name=name, default_value=value)
+
+    def vector(self, name, r, g, b):
+        return self.node("VectorParameter", parameter_name=name, default_value=unreal.LinearColor(r, g, b, 1))
+
+    def texture(self, name, normal=False):
+        kind = unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL if normal else unreal.MaterialSamplerType.SAMPLERTYPE_COLOR
+        return self.node("TextureObject", texture=unreal.load_asset(f"{TEX}/T_{name}_{'N' if normal else 'C'}"), sampler_type=kind)
+
+    def world(self):
+        """World position in metres-friendly single precision; the maps are only a few km wide."""
+        w = self.node("WorldPosition")
+        if hasattr(unreal, "MaterialExpressionTruncateLWC"):
+            t = self.node("TruncateLWC")
+            MEL.connect_material_expressions(w, "", t, "")
+            return t
+        return w
+
+    def hlsl(self, code, size, **inputs):
+        """Custom HLSL node. `inputs` are other nodes, by the name the code uses."""
+        kind = unreal.CustomMaterialOutputType
+        c = self.node("Custom", code=code, output_type={1: kind.CMOT_FLOAT1, 3: kind.CMOT_FLOAT3}[size])
+        pins = []
+        for name in inputs:
+            i = unreal.CustomInput()
+            i.set_editor_property("input_name", name)
+            pins.append(i)
+        c.set_editor_property("inputs", pins)
+        for name, src in inputs.items():
+            if not MEL.connect_material_expressions(src, "", c, name):
+                raise RuntimeError(f"could not connect {name} in {self.m.get_name()}")
+        return c
+
+    def out(self, prop, node):
+        MEL.connect_material_property(node, "", prop)
+
+    def done(self, instanced=False):
+        self.m.set_editor_property("used_with_instanced_static_meshes", instanced)
+        self.m.set_editor_property("used_with_nanite", True)
+        MEL.recompile_material(self.m)
+        EAL.save_loaded_asset(self.m)
+
+
+# Shared HLSL. Value noise for dirt, wear and puddles.
+NOISE = """
+struct F {
+  float h(float3 p) { p = frac(p * 0.3183099 + 0.1); p *= 17.0; return frac(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+  float n(float3 x) { float3 i = floor(x), f = frac(x); f = f * f * (3 - 2 * f);
+    return lerp(lerp(lerp(h(i), h(i + float3(1,0,0)), f.x), lerp(h(i + float3(0,1,0)), h(i + float3(1,1,0)), f.x), f.y),
+                lerp(lerp(h(i + float3(0,0,1)), h(i + float3(1,0,1)), f.x), lerp(h(i + float3(0,1,1)), h(i + float3(1,1,1)), f.x), f.y), f.z); }
+  float fbm(float3 p) { return n(p) * .5 + n(p * 2.1) * .3 + n(p * 4.3) * .2; }
+} f;
+"""
+
+
+def surface():
+    """Painted metal, rubber, plastics: never perfectly uniform."""
+    g = Graph("M_Surface")
+    w, n = g.world(), g.node("VertexNormalWS")
+    col, rough, metal = g.vector("Color", .5, .5, .5), g.scalar("Roughness", .5), g.scalar("Metallic", 0)
+    dirt = g.hlsl(NOISE + "return saturate(f.fbm(P * .013) * 1.7 - .72) * (.45 + .55 * saturate(N.z));", 1, P=w, N=n)
+    g.out(P.MP_BASE_COLOR, g.hlsl("return lerp(C, float3(.17, .145, .115), D * .30);", 3, C=col, D=dirt))
+    g.out(P.MP_ROUGHNESS, g.hlsl(NOISE + "return saturate(R + D * .28 + (f.fbm(P * .11) - .5) * .12);", 1, R=rough, D=dirt, P=w))
+    g.out(P.MP_METALLIC, g.hlsl("return M * (1 - D * .5);", 1, M=metal, D=dirt))
+    g.out(P.MP_EMISSIVE_COLOR, g.hlsl("return G * S;", 3, G=g.vector("Glow", 0, 0, 0), S=g.scalar("GlowStrength", 0)))
+    g.done()
+
+
+def paint():
+    """Metallic flake under a clear coat, with orange peel, road film and fine swirl marks."""
+    g = Graph("M_Paint")
+    g.m.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_CLEAR_COAT)
+    # Object space, so flakes and dirt stay fixed to the moving body.
+    w, n, v = g.node("LocalPosition"), g.node("VertexNormalWS"), g.node("CameraVectorWS")
+    col, rough, metal = g.vector("Color", .6, .05, .03), g.scalar("Roughness", .3), g.scalar("Metallic", .4)
+    film = g.hlsl(NOISE + "float low = saturate(1 - (P.z + 25) / 45); return saturate(low * low * (.35 + f.fbm(P * .05)) * .7 + saturate(f.fbm(P * .021) - .62));", 1, P=w)
+    g.out(P.MP_BASE_COLOR, g.hlsl(NOISE + """
+float face = saturate(dot(N, V));
+float flake = step(.965, f.h(floor(P * 9))) * M;
+float3 c = C * lerp(.62, 1.08, face) + flake * .10 * (C + .25);
+return lerp(c, float3(.15, .125, .10), D * .55);""", 3, C=col, N=n, V=v, P=w, M=metal, D=film))
+    g.out(P.MP_ROUGHNESS, g.hlsl("return saturate(R + D * .4);", 1, R=rough, D=film))
+    g.out(P.MP_METALLIC, g.hlsl("return M * (1 - D);", 1, M=metal, D=film))
+    g.out(P.MP_CUSTOM_DATA0, g.hlsl("return 1 - D * .8;", 1, D=film))
+    g.out(P.MP_CUSTOM_DATA1, g.hlsl(NOISE + "return saturate(.025 + D * .5 + .05 * f.fbm(P * .7));", 1, D=film, P=w))
+    g.done()
+
+
+# Triplanar choice by dominant axis. Two rotated scales hide the tiling.
+UV = """
+float3 a = abs(N);
+float2 q = (a.z > .6 ? P.xy : a.x > a.y ? P.yz : P.xz) / Size;
+float far = smoothstep(1200, 12000, length(P - Eye));
+"""
+
+
+def ground(name, metres, bump, rough, asphalt=False):
+    g = Graph("M_" + name)
+    w, n, eye = g.world(), g.node("VertexNormalWS"), None
+    c = g.node("CameraPositionWS")
+    if hasattr(unreal, "MaterialExpressionTruncateLWC"):
+        eye = g.node("TruncateLWC")
+        MEL.connect_material_expressions(c, "", eye, "")
+    else:
+        eye = c
+    size = g.node("Constant", r=metres * 100.0)
+    tc, tn = g.texture(name), g.texture(name, True)
+    tint, shade, wet = g.vector("Color", 1, 1, 1), g.node("VertexColor"), g.scalar("Wetness", 0)
+    # VertexColor's unnamed output is RGB; red carries tyre rubber on the racing line.
+    water = g.hlsl(NOISE + """
+float flat_ = smoothstep(.93, .995, N.z);
+float pool = smoothstep(.50, .66, f.fbm(P * .0021) * .8 + f.fbm(P * .009) * .2);
+return saturate(W) * flat_ * pool;""", 1, P=w, N=n, W=wet)
+    base = """
+float3 t = lerp(Texture2DSample(T, TSampler, q).rgb, Texture2DSample(T, TSampler, q.yx * .61 + .37).rgb, .35 + .4 * far);
+float3 big = Texture2DSample(T, TSampler, q * .031).rgb;
+t *= lerp(1, dot(big, .3333) / max(.001, dot(Texture2DSampleLevel(T, TSampler, .5, 12).rgb, .3333)), .35);
+"""
+    extra = "t *= 1.9 * (1 - .60 * S.r);" if asphalt else ""
+    g.out(P.MP_BASE_COLOR, g.hlsl(UV + base + extra + "return t * C * lerp(1, .52, saturate(W)) * lerp(1, .55, Pool);", 3,
+                                  T=tc, P=w, N=n, Eye=eye, Size=size, C=tint, S=shade, W=wet, Pool=water))
+    g.out(P.MP_ROUGHNESS, g.hlsl(NOISE + "float r = R - .20 * S.r + (f.fbm(P * .02) - .5) * .10; r = lerp(r, r * .45, saturate(W)); return lerp(r, .03, Pool);", 1,
+                                 P=w, R=g.node("Constant", r=rough), S=shade, W=wet, Pool=water))
+    g.out(P.MP_SPECULAR, g.hlsl("return lerp(.35, .5, saturate(W));", 1, W=wet))
+    g.m.set_editor_property("tangent_space_normal", False)
+    g.out(P.MP_NORMAL, g.hlsl(UV + """
+float3 m = UnpackNormalMap(Texture2DSample(T, TSampler, q)).xyz;
+m.xy *= B * (1 - .85 * far) * (1 - Pool);
+float3 o = a.z > .6 ? float3(m.xy, 0) : a.x > a.y ? float3(0, m.xy) : float3(m.x, 0, m.y);
+return normalize(N + o);""", 3, T=tn, P=w, N=n, Eye=eye, Size=size, B=g.node("Constant", r=bump), Pool=water))
+    g.done()
+
+
+def foliage():
+    """Leaves and grass let light through, which is what stops them looking like card."""
+    g = Graph("M_Foliage")
+    g.m.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_TWO_SIDED_FOLIAGE)
+    g.m.set_editor_property("two_sided", True)
+    w = g.world()
+    col = g.hlsl(NOISE + "float k = f.fbm(P * .004), d = f.fbm(P * .03); return C * lerp(.65, 1.25, d) * lerp(float3(1.25, 1.02, .70), float3(.88, 1, .95), k);", 3,
+                 C=g.vector("Color", .05, .10, .02), P=w)
+    g.out(P.MP_BASE_COLOR, col)
+    g.out(P.MP_SUBSURFACE_COLOR, g.hlsl("return C * float3(1.3, 1.5, .5);", 3, C=col))
+    g.out(P.MP_ROUGHNESS, g.scalar("Roughness", .75))
+    g.out(P.MP_SPECULAR, g.node("Constant", r=.25))
+    # Breeze: sways with height above the pivot, so roots stay planted.
+    g.out(P.MP_WORLD_POSITION_OFFSET, g.hlsl("float h = saturate(L.z / 60); return float3(sin(T * 1.7 + P.x * .011), cos(T * 1.3 + P.y * .013), 0) * 1.6 * h;", 3,
+                                             P=w, L=g.node("LocalPosition"), T=g.node("Time")))
+    g.done(instanced=True)
+
+
+def water():
+    g = Graph("M_Water")
+    w, t = g.world(), g.node("Time")
+    g.m.set_editor_property("tangent_space_normal", False)
+    g.out(P.MP_BASE_COLOR, g.vector("Color", .003, .02, .035))
+    g.out(P.MP_ROUGHNESS, g.scalar("Roughness", .06))
+    g.out(P.MP_NORMAL, g.hlsl("""
+float2 s = 0;
+for (int i = 0; i < 7; i++) { float an = i * 2.4; float2 d = float2(cos(an), sin(an)); float k = .0045 * pow(1.65, i);
+  s += d * cos(dot(P.xy, d) * k + T * sqrt(k * 981)) * .055 / (1 + i * .35); }
+return normalize(float3(-s, 1));""", 3, P=w, T=t))
+    g.done()
+
+
+def decal(name, code, color, lit):
+    """Translucent instanced quad; per-instance value 0 is its opacity."""
+    g = Graph(name)
+    g.m.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
+    g.m.set_editor_property("two_sided", True)
+    if lit:
+        g.m.set_editor_property("translucency_lighting_mode", unreal.TranslucencyLightingMode.TLM_VOLUMETRIC_NON_DIRECTIONAL)
+    g.out(P.MP_BASE_COLOR, g.node("Constant3Vector", constant=unreal.LinearColor(*color, 1)))
+    g.out(P.MP_ROUGHNESS, g.node("Constant", r=.8))
+    g.out(P.MP_OPACITY, g.hlsl(NOISE + code, 1, U=g.node("TextureCoordinate"), A=g.node("PerInstanceCustomData", data_index=0, const_default_value=0.0), P=g.world()))
+    g.done(instanced=True)
+
+
+def bake():
+    """Geometry as assets, so Nanite, distance fields and Lumen's surface cache all work."""
+    lib = unreal.ApexBakeLibrary
+    editor = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
+    with unreal.ScopedSlowTask(3, "Baking Neon Redline maps") as task:
+        task.make_dialog(True)
+        for index in range(3):
+            task.enter_progress_frame(1, f"Baking map {index + 1} of 3")
+            for path in lib.bake_map(index):
+                mesh = unreal.load_asset(str(path))
+                # Roads keep exact triangles, because the walls collide against them.
+                if "_Road" not in str(path):
+                    s = editor.get_nanite_settings(mesh)
+                    s.enabled = True
+                    editor.set_nanite_settings(mesh, s, apply_changes=True)
+                EAL.save_loaded_asset(mesh)
+
+
+def run(with_bake=True):
+    EAL.make_directory(GEN)
+    import_textures()
+    surface()
+    paint()
+    ground("Asphalt", 1.6, .9, .86, asphalt=True)
+    ground("Grass", 4, .9, .92)
+    ground("Sand", 4, .8, .95)
+    ground("Rock", 14, 1.2, .9)
+    ground("Concrete", 5, .5, .82)
+    foliage()
+    water()
+    decal("M_Smoke", "float r = length(U - .5) * 2; return A * saturate(1 - r) * saturate(1 - r) * lerp(.45, 1.35, f.fbm(P * .035));", (.75, .75, .76), True)
+    decal("M_Skid", "float e = smoothstep(0, .18, U.y) * smoothstep(1, .82, U.y); return A * e * lerp(.55, 1, f.fbm(P * .25));", (.012, .012, .013), False)
+    if with_bake:
+        bake()
+    unreal.log("Neon Redline: materials and maps are ready. Press Play.")
+
+
+if __name__ == "__main__":
+    run()

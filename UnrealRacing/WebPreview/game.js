@@ -1,6 +1,7 @@
 import * as T from 'three';
 import {EffectComposer} from 'three/addons/postprocessing/EffectComposer.js';
 import {RenderPass} from 'three/addons/postprocessing/RenderPass.js';
+import {GTAOPass} from 'three/addons/postprocessing/GTAOPass.js';
 import {UnrealBloomPass} from 'three/addons/postprocessing/UnrealBloomPass.js';
 import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
 
@@ -8,7 +9,9 @@ const $ = id => document.getElementById(id);
 
 // Newest first. Updated as the Unreal project progresses.
 const LOG = [
-  ['Now', 'Unreal layer: car pawn, game mode, HUD, menus, materials'],
+  ['Now', 'Setup guide and Obsidian vault'],
+  ['Done', 'Unreal project written: cars, world, menus, HUD, audio, materials (not yet compiled in Unreal)'],
+  ['Done', 'Live car reflections, flake paint, road dirt, puddles, contact shadows, verge grass'],
   ['Done', 'Realistic surface textures and rubbered-in racing line'],
   ['Done', 'Playable browser preview'],
   ['Done', 'Race, pursuit, drift and time-trial events'],
@@ -19,9 +22,9 @@ const LOG = [
 $('log').replaceChildren(...LOG.map(([s, t]) => { const li = document.createElement('li'), b = document.createElement('b'); b.textContent = s + ': '; li.append(b, t); return li; }));
 
 const MAPS = [
-  {name: 'Apex Ridge', note: 'Flowing countryside circuit in clear daylight', top: '#3f7fc4', low: '#cfe0ec', sun: [-.5, .62, -.45], sunC: '#fff2dc', sunI: 3.4, hemi: ['#bcd8f5', '#5a6a3c', 1.3], fog: ['#c5d6e2', 350, 2600], exp: .85},
-  {name: 'Palmera Bay', note: 'Neon beach-city street circuit at dusk', top: '#1b1240', low: '#ff7d62', sun: [-.75, .16, -.62], sunC: '#ff8d6a', sunI: 1.5, hemi: ['#a88ad8', '#6b4560', 1.9], fog: ['#a14a6a', 150, 1700], exp: 1.1, night: true},
-  {name: 'Red Mesa', note: 'High-speed desert canyon at golden hour', top: '#4a78b0', low: '#ffd0a0', sun: [.8, .33, .5], sunC: '#ffca8c', sunI: 3.6, hemi: ['#c9cfe6', '#a5673f', 1.0], fog: ['#e6b892', 300, 3000], exp: .85},
+  {name: 'Apex Ridge', note: 'Flowing countryside circuit in clear daylight', top: '#3f7fc4', low: '#cfe0ec', sun: [-.5, .62, -.45], sunC: '#fff2dc', sunI: 3.4, hemi: ['#bcd8f5', '#34362c', 1.2], fog: ['#c5d6e2', 350, 2600], exp: .85},
+  {name: 'Palmera Bay', note: 'Neon beach-city street circuit at dusk', top: '#1b1240', low: '#ff7d62', sun: [-.75, .16, -.62], sunC: '#ff8d6a', sunI: 1.5, hemi: ['#a88ad8', '#3a2c3a', 1.7], fog: ['#a14a6a', 150, 1700], exp: 1.1, night: true},
+  {name: 'Red Mesa', note: 'High-speed desert canyon at golden hour', top: '#4a78b0', low: '#ffd0a0', sun: [.8, .33, .5], sunC: '#ffca8c', sunI: 3.6, hemi: ['#c9cfe6', '#5e4738', 1.0], fog: ['#e6b892', 300, 3000], exp: .85},
 ];
 const MODES = [['Street race', 'Start last, finish first'], ['Police pursuit', 'Lose the police before they box you in'], ['Drift attack', 'Two minutes to bank drift points'], ['Time trial', 'You against the clock']];
 
@@ -43,32 +46,55 @@ function tex(n) { const t = tl.load('tex/T_' + n + '.jpg'); t.wrapS = t.wrapT = 
 function surface(mat, name, metres, bump, tone) {
   TEX[name] ??= [tex(name + '_C'), tex(name + '_N')];
   mat.onBeforeCompile = s => {
-    s.uniforms.tC = {value: TEX[name][0]}; s.uniforms.tN = {value: TEX[name][1]};
+    s.uniforms.tC = {value: TEX[name][0]}; s.uniforms.tN = {value: TEX[name][1]}; s.uniforms.uWet = WET;
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float shade;varying float vS;varying vec3 vW,vG;').replace('#include <project_vertex>', '#include <project_vertex>\nvS=shade;vW=(modelMatrix*vec4(transformed,1.)).xyz;vG=normal;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-varying float vS;varying vec3 vW,vG;uniform sampler2D tC,tN;
+varying float vS;varying vec3 vW,vG;uniform sampler2D tC,tN;uniform float uWet;${NOISE}
 vec2 wuv(){vec3 a=abs(vG);return (a.y>.6?vW.xz:a.x>a.z?vW.zy:vW.xy)/${metres.toFixed(2)};}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
 vec2 q=wuv();float farK=smoothstep(12.,120.,distance(vW,cameraPosition));
 vec3 t1=mix(texture2D(tC,q).rgb,texture2D(tC,q.yx*.61+.37).rgb,.35+.4*farK);float macro=dot(texture2D(tC,q*.031).rgb,vec3(.3333))/${tone.toFixed(4)};
-diffuseColor.rgb*=t1/${tone.toFixed(4)}*mix(1.,macro,.35);diffuseColor.rgb*=1.-.62*vS;`)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor*=1.-.22*vS;')
+diffuseColor.rgb*=t1/${tone.toFixed(4)}*mix(1.,macro,.35);diffuseColor.rgb*=1.-.62*vS;
+float pool=uWet*smoothstep(.93,.995,abs(vG).y)*smoothstep(.50,.62,fbm(vW*.21)*.8+fbm(vW*.9)*.2);
+diffuseColor.rgb*=mix(1.,.55,uWet)*mix(1.,.5,pool);`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor*=1.-.22*vS;roughnessFactor=mix(roughnessFactor*mix(1.,.5,uWet),.04,pool);')
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-{vec3 m=texture2D(tN,q).xyz*2.-1.;m.xy*=${bump.toFixed(2)}*(1.-.85*farK);vec3 g=abs(vG);vec3 wt=g.y>.6?vec3(m.x,0.,m.y):g.x>g.z?vec3(0.,m.y,m.x):vec3(m.x,m.y,0.);normal=normalize(normal+(viewMatrix*vec4(wt,0.)).xyz);}`);
+{vec3 m=texture2D(tN,q).xyz*2.-1.;m.xy*=${bump.toFixed(2)}*(1.-.85*farK)*(1.-pool);vec3 g=abs(vG);vec3 wt=g.y>.6?vec3(m.x,0.,m.y):g.x>g.z?vec3(0.,m.y,m.x):vec3(m.x,m.y,0.);normal=normalize(normal+(viewMatrix*vec4(wt,0.)).xyz);}`);
   };
   mat.customProgramCacheKey = () => name + metres;
   return mat;
 }
+// Shared noise for grime, metal flake and puddles.
+const NOISE = `
+float h3(vec3 p){p=fract(p*.3183099+.1);p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
+float n3(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);return mix(mix(mix(h3(i),h3(i+vec3(1,0,0)),f.x),mix(h3(i+vec3(0,1,0)),h3(i+vec3(1,1,0)),f.x),f.y),mix(mix(h3(i+vec3(0,0,1)),h3(i+vec3(1,0,1)),f.x),mix(h3(i+vec3(0,1,1)),h3(i+vec3(1,1,1)),f.x),f.y),f.z);}
+float fbm(vec3 p){return n3(p)*.5+n3(p*2.1)*.3+n3(p*4.3)*.2;}
+`;
+const WET = {value: 0};
+// Road film low on the body, uneven polish, and optional metallic flake. Object space, so it moves with the car.
+function grime(mat, flake) {
+  mat.onBeforeCompile = s => {
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vO;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvO=position;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vO;' + NOISE)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+float low=clamp(1.-(vO.y+.25)/.45,0.,1.);float film=clamp(low*low*(.3+fbm(vO*5.))*.8+clamp(fbm(vO*2.1)-.66,0.,1.),0.,1.);
+${flake ? 'float fc=clamp(dot(normalize(vNormal),normalize(vViewPosition)),0.,1.);diffuseColor.rgb=diffuseColor.rgb*mix(.55,1.06,fc)+step(.965,h3(floor(vO*420.)))*.10*(diffuseColor.rgb+.25)*smoothstep(14.,4.,length(vViewPosition));' : ''}
+diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.10,.08,.06),film*.5);`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor=clamp(roughnessFactor+film*.4+(fbm(vO*11.)-.5)*.10,.03,1.);');
+  };
+  mat.customProgramCacheKey = () => 'grime' + !!flake; return mat;
+}
 const mats = M.map((m, i) => {
   const o = new T.MeshStandardMaterial({color: m[0], roughness: m[1], metalness: m[2]});
   if (m[3]) { o.emissive.set(m[3]); o.emissiveIntensity = GLOW[i]; }
-  const S = {10: ['Asphalt', 3.2, .9, 0.0248], 13: ['Grass', 4, .9, 0.0482], 14: ['Sand', 3, .8, 0.2324], 15: ['Concrete', 4, .6, 0.2248], 25: ['Concrete', 4, .6, 0.2248], 26: ['Sand', 5, .8, 0.2324], 27: ['Rock', 14, 1.2, 0.1038], 29: ['Concrete', 9, .3, 0.2248], 30: ['Concrete', 9, .3, 0.2248], 31: ['Concrete', 9, .3, 0.2248]}[i];
-  if (S) surface(o, ...S);
+  const S = {10: ['Asphalt', 1.6, .8, 0.0200], 13: ['Grass', 4, .9, 0.0482], 14: ['Sand', 3, .8, 0.2324], 15: ['Concrete', 4, .6, 0.2248], 25: ['Concrete', 4, .6, 0.2248], 26: ['Sand', 5, .8, 0.2324], 27: ['Rock', 14, 1.2, 0.1038], 29: ['Concrete', 9, .3, 0.2248], 30: ['Concrete', 9, .3, 0.2248], 31: ['Concrete', 9, .3, 0.2248]}[i];
+  if (S) surface(o, ...S); else if ([1, 2, 6, 7, 8, 9].includes(i)) grime(o);
   return o;
 });
 
 function readMesh(which) {
-  const n = C._buildMeshes(which), k = C._materials(), out = [];
+  let n = 1; if (which === 'tuft') C._buildTuft(); else n = C._buildMeshes(which);
+  const k = C._materials(), out = [];
   for (let c = 0; c < n; c++) for (let m = 0; m < k; m++) {
     const vc = C._vertexCount(c, m), ic = C._indexCount(c, m);
     if (!ic) continue;
@@ -112,7 +138,7 @@ function size() {
 }
 
 const smokeTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 2, 32, 32, 32); g.addColorStop(0, '#fff'); g.addColorStop(1, '#fff0'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); return new T.CanvasTexture(c); })();
-let smoke = [], smokeAt = 0;
+let probe = null, ao = null, slow = 0, frameNo = 0, smoke = [], smokeAt = 0, grassFields = [];
 
 function loadLevel(map, wet) {
   if (level) { scene.traverse(o => { if (o.userData.own) o.geometry.dispose(); }); }
@@ -124,10 +150,10 @@ function loadLevel(map, wet) {
   const ground = new T.Mesh(new T.CircleGeometry(4000, 24).rotateX(-Math.PI / 2).translate(0, -200, 0), new T.MeshBasicMaterial({color: L.hemi[1]})); es.add(ground);
   scene.environment = pm.fromScene(es, 0, .1, 9000).texture; scene.environmentIntensity = .55; pm.dispose();
   scene.add(new T.HemisphereLight(...L.hemi));
-  sun = new T.DirectionalLight(L.sunC, L.sunI); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.normalBias = .06;
+  sun = new T.DirectionalLight(L.sunC, L.sunI * (wet ? .35 : 1)); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.normalBias = .06;
   Object.assign(sun.shadow.camera, {left: -55, right: 55, top: 55, bottom: -55, near: 1, far: 500}); scene.add(sun, sun.target);
   renderer.toneMappingExposure = L.exp;
-  mats[10].roughness = wet ? .28 : .93; mats[25].roughness = wet ? .35 : .95;
+  WET.value = wet ? 1 : 0;
   for (const [g, m] of readMesh(3)) { const o = new T.Mesh(g, mats[m]); o.receiveShadow = true; o.castShadow = ![10, 11, 13, 25, 26, 28].includes(m); o.userData.own = true; o.matrixAutoUpdate = false; scene.add(o); }
   if (L.night) { // pools of light under the street lamps
     let p = C._lamps(0) >> 2; const n = C.HEAPF32[p], a = C.HEAPF32.slice(p + 1, p + 1 + n * 3);
@@ -135,21 +161,40 @@ function loadLevel(map, wet) {
     for (let i = 0; i < n; i++) im.setMatrixAt(i, m4.makeTranslation(a[i * 3], a[i * 3 + 1] - 7.9, a[i * 3 + 2]));
     im.frustumCulled = false; scene.add(im);
   }
+  grassFields = [];
+  { let p = C._grass() >> 2; const n = C.HEAPF32[p], a = C.HEAPF32.slice(p + 1, p + 1 + n * 6), SEG = 40;
+    if (n) {
+      const geo = readMesh('tuft')[0][0], uv = geo.attributes.position, cl = new Float32Array(uv.count * 3); for (let i = 0; i < uv.count; i++) { const h = uv.getY(i); cl.set([.35 + .75 * h, .4 + .8 * h, .3 + .55 * h], i * 3); } geo.setAttribute('color', new T.BufferAttribute(cl, 3));
+      const mat = new T.MeshStandardMaterial({color: map === 2 ? '#b89a5c' : '#5d7034', roughness: .85, vertexColors: true}), groups = {}, m4 = new T.Matrix4(), q = new T.Quaternion(), Y = new T.Vector3(0, 1, 0), P = new T.Vector3(), S = new T.Vector3(), col = new T.Color();
+      for (let i = 0; i < n; i++) (groups[Math.floor(a[i * 6 + 5] / SEG)] ??= []).push(i);
+      for (const list of Object.values(groups)) {
+        const im = new T.InstancedMesh(geo, mat, list.length); let cx = 0, cz = 0;
+        list.forEach((i, k) => { const o = i * 6, s = a[o + 4]; im.setMatrixAt(k, m4.compose(P.set(a[o], a[o + 1], a[o + 2]), q.setFromAxisAngle(Y, a[o + 3]), S.set(.35 + s, s, .35 + s))); im.setColorAt(k, col.setHSL(0, 0, .75 + .25 * Math.random())); cx += a[o]; cz += a[o + 2]; });
+        im.receiveShadow = true; im.frustumCulled = false; scene.add(im); grassFields.push([im, cx / list.length, cz / list.length]);
+      }
+    } }
+  // The player's car reflects the real surroundings, not just the sky.
+  probe?.renderTarget.dispose(); probe = coarse ? null : new T.CubeCamera(.6, 1500, new T.WebGLCubeRenderTarget(192, {type: T.HalfFloatType, generateMipmaps: true, minFilter: T.LinearMipmapLinearFilter}));
   cars = [];
   for (let i = 0, n = C._carCount(); i < n; i++) cars.push(makeCar(i));
   smoke = Array.from({length: 70}, () => { const s = new T.Sprite(new T.SpriteMaterial({map: smokeTex, color: L.night ? '#b79ab0' : '#ddd8d2', transparent: true, opacity: 0, depthWrite: false})); s.visible = false; scene.add(s); return s; });
   composer = null;
-  if (!coarse) { composer = new EffectComposer(renderer); composer.addPass(new RenderPass(scene, camera)); composer.addPass(new UnrealBloomPass(new T.Vector2(innerWidth / 2, innerHeight / 2), L.night ? .55 : .12, .5, .9)); composer.addPass(new OutputPass()); }
+  if (!coarse) { composer = new EffectComposer(renderer); composer.addPass(new RenderPass(scene, camera)); ao = new GTAOPass(scene, camera, innerWidth, innerHeight); ao.updateGtaoMaterial({radius: .7, distanceExponent: 1.4, thickness: 1, scale: 1.1, samples: 12}); ao.blendIntensity = .9;
+    const flat = []; scene.traverse(o => { if (o.isSprite || o.material?.transparent || o === dome) flat.push(o); });
+    const run = ao.overrideVisibility.bind(ao), back = ao.restoreVisibility.bind(ao); let seen = [];
+    ao.overrideVisibility = () => { run(); seen = flat.map(o => o.visible); flat.forEach(o => o.visible = false); }; ao.restoreVisibility = () => { back(); flat.forEach((o, i) => o.visible = seen[i]); };
+    composer.addPass(ao); composer.addPass(new UnrealBloomPass(new T.Vector2(innerWidth / 2, innerHeight / 2), L.night ? .55 : .12, .5, .9)); composer.addPass(new OutputPass()); }
   size(); drawTrack();
 }
 
 function makeCar(i) {
   const o = new T.Group(), police = readCar(i).police, tail = mats[5].clone();
-  const paint = new T.MeshPhysicalMaterial({color: police ? '#f1f3f5' : PAINT[i % 8], roughness: .3, metalness: .35, clearcoat: 1, clearcoatRoughness: .06});
-  const own = {0: paint, 5: tail}; if (police) own[1] = mats[22];
+  const paint = new T.MeshPhysicalMaterial({color: police ? '#f1f3f5' : PAINT[i % 8], roughness: .32, metalness: .4, clearcoat: 1, clearcoatRoughness: .035}); grime(paint, true);
+  const own = {0: paint, 5: tail};
+  if (i === 0 && probe) { const glass = mats[3].clone(), trim = grime(mats[1].clone()); for (const m of [paint, glass, trim]) { m.envMap = probe.renderTarget.texture; m.envMapIntensity = 1; } own[3] = glass; own[1] = trim; } if (police) own[1] = mats[22];
   for (const [g, m] of body) { const k = new T.Mesh(g, own[m] || mats[m]); k.castShadow = true; o.add(k); }
   const wheels = [0, 1, 2, 3].map(w => { const h = new T.Group(), sp = new T.Group(); for (const [g, m] of (w & 1 ? wheelR : wheelL)) { const k = new T.Mesh(g, mats[m]); k.castShadow = true; sp.add(k); } h.add(sp); o.add(h); h.position.set(w < 2 ? 1.444 : -1.206, 0, w & 1 ? .83 : -.83); return [h, sp]; });
-  const flame = new T.Sprite(new T.SpriteMaterial({map: smokeTex, color: '#59c8ff', blending: T.AdditiveBlending, depthWrite: false})); flame.position.set(-2.65, -.02, 0); flame.scale.set(.6, .26, 1); o.add(flame);
+  const flame = new T.Sprite(new T.SpriteMaterial({map: smokeTex, color: '#59c8ff', blending: T.AdditiveBlending, depthWrite: false})); flame.position.set(-2.65, -.02, 0); flame.scale.set(.34, .16, 1); o.add(flame);
   const bar = [];
   if (police) for (const [z, c] of [[-.3, '#ff2030'], [.3, '#2060ff']]) { const b = new T.Mesh(new T.BoxGeometry(.18, .1, .5), new T.MeshStandardMaterial({color: '#222', emissive: c})); b.position.set(-.35, .86, z); o.add(b); bar.push(b.material); }
   if (i === 0 && level.night) { const l = new T.SpotLight('#fff0d8', 260, 95, .42, .6, 1.4); l.position.set(2.1, .25, 0); l.target.position.set(30, -1.6, 0); o.add(l, l.target); }
@@ -204,14 +249,21 @@ function frame(now) {
     const s = readCar(n); c.o.visible = s.active; if (!s.active) return;
     c.o.position.set(...s.pos); c.o.quaternion.set(...s.q);
     c.wheels.forEach(([hub, sp], w) => { hub.position.y = s.hub[w]; if (w < 2) hub.rotation.y = -s.steer; sp.rotation.z = -s.spin[w]; });
-    c.tail.emissiveIntensity = s.brake > .05 ? 5 : 1.2; c.flame.visible = s.nitro; if (s.nitro) c.flame.scale.x = .55 + Math.random() * .35;
+    c.tail.emissiveIntensity = s.brake > .05 ? 5 : 1.2; c.flame.visible = s.nitro; if (s.nitro) c.flame.scale.x = .30 + Math.random() * .22;
     c.bar.forEach((b, k) => b.emissiveIntensity = (Math.floor(now / 110) % 4 < 2) === !k ? 9 : .2);
     if (s.slip > 3 && Math.random() < .7) for (const z of [-.8, .8]) puff(c.o.localToWorld(new T.Vector3(-1.3, -.3, z)), Math.min(1, s.slip / 12));
     if (n === 0) shake = Math.max(shake * Math.exp(-dt * 6), Math.min(1, s.impact / 12));
   });
   for (const s of smoke) if (s.visible) { s.userData.t += dt; const t = s.userData.t / .9; if (t > 1) s.visible = false; s.position.y += dt * .8; s.scale.setScalar(.8 + 3 * t); s.material.opacity = .32 * s.userData.a * (1 - t); }
-  moveCamera(dt, h); sunFollow(); scene.userData.dome.position.copy(camera.position);
+  moveCamera(dt, h); sunFollow(); for (const [g, x, z] of grassFields) g.visible = Math.hypot(x - camera.position.x, z - camera.position.z) < (coarse ? 90 : 190); scene.userData.dome.position.copy(camera.position);
   drawHud(h, dt);
+  frameNo++;
+  if (probe && frameNo % 4 === 1) { // the car sees its real surroundings, minus itself
+    const me = cars[0].o; me.visible = false; probe.position.copy(me.position); probe.position.y += .45; probe.update(renderer, scene); me.visible = true;
+  }
+  // Step quality down on slower machines rather than drop frames.
+  slow = dt > .024 ? slow + 1 : Math.max(0, slow - 1);
+  if (slow > 90 && ao?.enabled) { ao.enabled = false; slow = 0; } else if (slow > 90 && probe) { probe = null; slow = 0; }
   composer ? composer.render() : renderer.render(scene, camera);
 }
 function puff(p, a) { const s = smoke[smokeAt++ % smoke.length]; s.position.copy(p); s.visible = true; s.userData = {t: 0, a}; }

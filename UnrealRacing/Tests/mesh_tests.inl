@@ -37,7 +37,7 @@ static void carMeshTests()
 	VehicleParams vp;
 	std::ofstream o("car.bin", std::ios::binary);
 	const Mesh body = CarMesh::body(vp), wr = CarMesh::wheel(vp, false), wl = CarMesh::wheel(vp, true);
-	audit("car body", body, 20000, 160000); audit("wheel", wr, 2000, 12000);
+	audit("car body", body, 20000, 260000); audit("wheel", wr, 2000, 12000);
 	within("tyre faces outward (volume > 0)", signedVolume(wr, Mat::Rubber), 0.01, 0.2);
 	within("mirrored tyre faces outward", signedVolume(wl, Mat::Rubber), 0.01, 0.2);
 	dump(o, 0, body); dump(o, 1, wr); dump(o, 2, wl);
@@ -50,6 +50,12 @@ static void circuitMeshTests(const Track& t, int id)
 	char file[32]; snprintf(file, sizeof file, "map%d.bin", id);
 	std::ofstream o(file, std::ios::binary);
 	const TrackMesh tm(t);
+	{
+		const std::vector<TrackMesh::Placement> spots = tm.grassSpots(3);
+		double bad = 0; for (const auto& q : spots) { const TrackPoint w = t.sample(q.pos.x, q.pos.y); if (std::fabs(w.lateral) < t.halfWidth + .3 || std::fabs(w.height - q.pos.z) > .08) ++bad; }
+		within("grass tufts", double(spots.size()), t.info.theme == Theme::NeonCoast ? 0 : 200, 60000);
+		within("grass on the road or floating", bad, 0, 0);
+	}
 	double up = 1e9; size_t total = 0;
 	for (int i = 0; i < t.count(); i += 60)
 	{

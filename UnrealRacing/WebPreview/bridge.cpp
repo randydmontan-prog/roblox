@@ -35,6 +35,9 @@ EMSCRIPTEN_KEEPALIVE int buildMeshes(int which)
 	}
 	return int(meshes.size());
 }
+EMSCRIPTEN_KEEPALIVE void buildTuft() { meshes.clear(); meshes.push_back(TrackMesh::grassTuft(5)); }
+/** count, then x y z yaw scale node per tuft */
+EMSCRIPTEN_KEEPALIVE float* grass() { buf.assign(1, 0); for (const auto& q : TrackMesh(g.track).grassSpots(3)) for (double f : {q.pos.x, q.pos.z, q.pos.y, q.yaw, q.scale, double(q.node)}) buf.push_back(float(f)); buf[0] = float((buf.size() - 1) / 6); return buf.data(); }
 EMSCRIPTEN_KEEPALIVE int materials() { return kMatCount; }
 EMSCRIPTEN_KEEPALIVE int vertexCount(int c, int m) { return int(meshes[size_t(c)].part[m].v.size()); }
 EMSCRIPTEN_KEEPALIVE int indexCount(int c, int m) { return int(meshes[size_t(c)].part[m].idx.size()); }

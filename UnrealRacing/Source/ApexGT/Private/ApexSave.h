@@ -1,0 +1,18 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/SaveGame.h"
+#include "ApexSave.generated.h"
+
+UCLASS()
+class UApexSave : public USaveGame
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY() int32 Cash = 2000;
+	UPROPERTY() TArray<int32> Upgrades;
+	UPROPERTY() TArray<float> BestLaps; // per map, seconds; 0 = none
+	UPROPERTY() int32 Paint = 0;
+	UPROPERTY() bool bMph = false;
+};

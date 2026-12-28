@@ -58,7 +58,7 @@ d1, d2, who = cells(9000)
 stone = np.clip((d2 - d1) / 5, 0, 1); shade = rng.random(9000)[who]
 c1, c2, _ = cells(14); crack = np.exp(-((c2 - c1 + 5 * noise(4, 60, 1)) / 1.6) ** 2) * (noise(1, 5) > .5)
 patch = noise(1, 7, 1.2)
-save("Asphalt", tint((.150, .150, .156), (stone * (shade - .35), (.17, .165, .155)), ((shade > .95) * stone, (.17, .16, .14)), (patch, (.010, .010, .010)), (crack, (-.09, -.09, -.09))),
+save("Asphalt", tint((.150, .150, .156), (stone * (shade - .5), (.085, .083, .078)), ((shade > .97) * stone, (.07, .066, .058)), (patch, (.010, .010, .010)), (crack, (-.09, -.09, -.09))),
      stone * (.55 + .45 * shade) - crack * 1.5 + .05 * noise(40, 400, .5), 1.1)
 
 # Grass: dense directional blades over clumps, with dry and bare patches.

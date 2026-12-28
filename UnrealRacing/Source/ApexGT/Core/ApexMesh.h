@@ -255,7 +255,23 @@ public:
 			if (z < 0.16) return Mat::Carbon;
 			if (x > 2.02 && z < 0.34 && ay < 0.62) return Mat::Carbon;                          // front intake
 			if (x > 1.42 && x < 1.72 && ay < 0.44 && z > deck(x) - 0.05) return Mat::Carbon;     // bonnet radiator exit
-			if (x > 1.93 && x < 2.13 && ay > 0.56 && ay < 0.83 && z > 0.46) return Mat::HeadLight;
+			if (x > 1.93 && x < 2.13 && ay > 0.56 && ay < 0.83 && z > 0.46)
+			{
+				// Smoked lens over two projectors and a running-light blade.
+				for (double cy : {0.635, 0.755}) if (std::hypot(x - 2.035, ay - cy) < 0.038) return Mat::HeadLight;
+				return x > 2.095 && x < 2.108 ? Mat::HeadLight : Mat::Glass;
+			}
+			// Shut lines: doors, bonnet, front bumper, rear deck.
+			const double gap = 0.0045;
+			if (ay > 0.6 && z > 0.20 && z < 0.80 && (std::fabs(x - 0.50) < gap || std::fabs(x + 0.68 + 0.10 * (z - 0.5)) < gap)) return Mat::Rubber;
+			if (z > 0.6 && ay < 0.60 && (std::fabs(x - 1.86) < gap || std::fabs(x - 1.03) < gap || std::fabs(x + 1.98) < gap)) return Mat::Rubber;
+			if (z > 0.5 && x > 1.03 && x < 1.86 && std::fabs(ay - 0.60) < gap) return Mat::Rubber;
+			if (z > 0.6 && x < -1.98 && std::fabs(ay - 0.62) < gap) return Mat::Rubber;
+			if (std::fabs(x - 1.98) < gap && ay > 0.70) return Mat::Rubber;
+			// Door number roundel, fuel filler, bonnet pins.
+			if (ay > 0.6 && std::hypot(x + 0.08, z - 0.56) < 0.165) return std::hypot(x + 0.08, z - 0.56) > 0.153 ? Mat::Rubber : Mat::WhiteLine;
+			if (q.y > 0.6 && std::fabs(std::hypot(x + 0.95, z - 0.74) - 0.06) < gap) return Mat::Rubber;
+			if (z > 0.6 && std::hypot(x - 1.79, ay - 0.50) < 0.013) return Mat::Steel;
 			if (x > 0.55 && x < 0.82 && ay > 0.8 && z > 0.30 && z < 0.62) return Mat::Carbon;    // fender vent
 			if (x < -1.25 && x > -1.7 && ay > 0.52 && ay < 0.66 && z > 0.85) return Mat::Carbon; // rear-deck vents
 			if (ay > 0.10 && ay < 0.26 && z > 0.5) return Mat::Accent;                           // twin stripes
@@ -674,6 +690,56 @@ public:
 		case Theme::Desert: return desert(seed);
 		default: return woods(1800, seed);
 		}
+	}
+
+	/** One clump of grass blades: 1 unit tall, instanced along the verges. */
+	static Mesh grassTuft(uint32_t seed)
+	{
+		Mesh m; Rng g(seed);
+		MeshPart& p = m[Mat::Foliage];
+		for (int k = 0; k < 16; ++k)
+		{
+			const double a = g.range(0, 2 * kPi), r = 1.5 * std::sqrt(g.next01()), h = g.range(.45, 1.0), w = g.range(.035, .065), bend = g.range(.15, .6);
+			const Vec3 b(std::cos(a) * r, std::sin(a) * r, 0);
+			const double f = g.range(0, 2 * kPi);
+			const Vec3 d(std::cos(f), std::sin(f), 0), s(-d.y * w, d.x * w, 0);
+			const int i = p.add(b - s, 0, 0);
+			p.add(b + s, 1, 0); p.add(b - s * .7 + d * (bend * .3) + Vec3(0, 0, h * .6), 0, .6); p.add(b + s * .7 + d * (bend * .3) + Vec3(0, 0, h * .6), 1, .6);
+			p.add(b + d * bend + Vec3(0, 0, h), .5, 1);
+			for (int t0 : {0, 1}) // both faces
+			{
+				const int o[3][3] = {{0, 1, 2}, {1, 3, 2}, {2, 3, 4}};
+				for (const auto& q : o) t0 ? p.tri(i + q[0], i + q[1], i + q[2]) : p.tri(i + q[0], i + q[2], i + q[1]);
+			}
+			for (int q = 0; q < 5; ++q) p.n.push_back(Vec3(d.x * .25, d.y * .25, 1).norm()); // lit like the ground
+		}
+		m.finish();
+		return m;
+	}
+
+	struct Placement { Vec3 pos; double yaw, scale; int node; };
+	/** Where the tufts go: thick on grass verges, sparse and dry in the desert, none in town. */
+	std::vector<Placement> grassSpots(uint32_t seed) const
+	{
+		std::vector<Placement> out;
+		if (t.info.theme == Theme::NeonCoast) return out;
+		Rng g(seed);
+		const bool dry = t.info.theme == Theme::Desert;
+		const double from = t.halfWidth + t.kerbWidth + .5, to = t.barrier() - .7;
+		for (int i = 0; i < t.count(); ++i)
+			for (int s = -1; s <= 1; s += 2)
+			{
+				if (t.isGravel(i, s)) continue;
+				const int n = dry ? (g.next01() < .35 ? 1 : 0) : 9;
+				for (int k = 0; k < n; ++k)
+				{
+					// Mown short beside the road, longer toward the wall.
+					const double u = g.next01(), off = lerpd(from, to, u);
+					const Vec3 a = at(i, s * off), b = at(i + 1, s * off);
+					out.push_back({a + (b - a) * g.next01(), g.range(0, 2 * kPi), (dry ? .35 : .10 + .24 * u * u) * g.range(.7, 1.3), i});
+				}
+			}
+		return out;
 	}
 
 	/** Street-lamp heads, so the wrapper can place real lights under them. */
