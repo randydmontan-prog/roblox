@@ -10,6 +10,8 @@ const $ = id => document.getElementById(id);
 
 // Newest first. Updated as the Unreal project progresses.
 const LOG = [
+  ['Done', 'Spectators, sponsor boards, layered canyon rock, detailed side walls, police colours'],
+  ['Done', 'Seven handling characters and five engine sounds; police chases can now be won'],
   ['Done', 'Garage with 13 kinds of customisation, upgrades and seven original cars inspired by real sports cars'],
   ['Done', 'Palmera Bay rebuilt: original street buildings, shops, trees, pavements and evening light'],
   ['Done', 'New original car body, wheels and pit complex'],
@@ -69,7 +71,7 @@ vec2 wuv(){vec3 a=abs(vG);return (a.y>.6?vW.xz:a.x>a.z?vW.zy:vW.xy)/${metres.toF
       .replace('#include <color_fragment>', `#include <color_fragment>
 vec2 q=wuv();float farK=smoothstep(12.,120.,distance(vW,cameraPosition));
 vec3 t1=mix(texture2D(tC,q).rgb,texture2D(tC,q.yx*.61+.37).rgb,.35+.4*farK);float macro=.62+.76*fbm(vec3(vW.x,0.,vW.z)*.07);t1=mix(t1,vec3(dot(t1,vec3(.3333))),uGrey);
-diffuseColor.rgb*=t1/${tone.toFixed(4)}*mix(1.,macro,.6);${name === 'Asphalt' ? 'diffuseColor.rgb*=1.-.62*vS;' : name === 'Grass' || name === 'Sand' ? 'float earth=smoothstep(.25,.75,vS+(t1.g/' + tone.toFixed(4) + '-1.)*.35);diffuseColor.rgb=mix(diffuseColor.rgb,mix(texture2D(tE,q*EARTH).rgb,texture2D(tE,q.yx*EARTH*.43+.2).rgb,.3+.4*farK),earth*.9);' : 'diffuseColor.rgb*=1.-.4*vS;'}
+diffuseColor.rgb*=t1/${tone.toFixed(4)}*mix(1.,macro,.6);${name === 'Asphalt' ? 'diffuseColor.rgb*=1.-.62*vS;' : name === 'Grass' || name === 'Sand' ? 'float earth=smoothstep(.25,.75,vS+(t1.g/' + tone.toFixed(4) + '-1.)*.35);diffuseColor.rgb=mix(diffuseColor.rgb,mix(texture2D(tE,q*EARTH).rgb,texture2D(tE,q.yx*EARTH*.43+.2).rgb,.3+.4*farK),earth*.9);' : name === 'Rock' ? 'float ly=vW.y*.42+fbm(vW*.05)*2.2;float bed=n3(vec3(ly,3.3,7.7))*.65+n3(vec3(ly*3.1,1.3,5.7))*.35;diffuseColor.rgb*=mix(mix(vec3(.60,.52,.50),vec3(1.34,1.20,1.05),smoothstep(.25,.75,bed)),vec3(1.),uGrey)*(1.-.4*vS);' : 'diffuseColor.rgb*=1.-.4*vS;'}
 float pool=uWet*smoothstep(.93,.995,abs(vG).y)*smoothstep(.50,.62,fbm(vW*.21)*.8+fbm(vW*.9)*.2);
 diffuseColor.rgb*=mix(1.,.55,uWet)*mix(1.,.5,pool);`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor*=1.-.22*vS;roughnessFactor=mix(roughnessFactor*mix(1.,.5,uWet),.04,pool);')
@@ -294,6 +296,22 @@ function dress(o, look, env, police) {
   if (L('Underglow')) { const g = new T.Mesh(new T.PlaneGeometry(5.6, 3.0).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({map: smokeTex, color: colour('Underglow'), transparent: true, opacity: .75, blending: T.AdditiveBlending, depthWrite: false, fog: false})); g.position.y = -.40; o.add(g); }
   return {wheels, tail: own[5]};
 }
+// Distant copy of a car part: points merged on a fine grid, so eight cars stay cheap to draw.
+const farCache = new Map();
+function farther(g, cell = .055) {
+  let f = farCache.get(g); if (f) return f;
+  const p = g.attributes.position, map = new Map(), to = new Uint32Array(p.count), P = [], N = [], S = [], sh = g.attributes.shade, I = [];
+  const V = p.data.array, st = p.data.stride, // position then normal, as readMesh packs them
+    q = v => Math.round(v / cell) + 128, d = v => Math.round(v) + 1;
+  for (let i = 0; i < p.count; i++) {
+    // Opposite-facing skins must not merge, or thin panels fold through each other.
+    const o = i * st, x = V[o], y = V[o + 1], z = V[o + 2], a = V[o + 3], b = V[o + 4], c = V[o + 5], k = (((q(x) * 256 + q(y)) * 256 + q(z)) * 3 + d(a)) * 9 + d(b) * 3 + d(c); let j = map.get(k);
+    if (j === undefined) { map.set(k, j = P.length / 3); P.push(x, y, z); N.push(a, b, c); S.push(sh.array[i]); } to[i] = j;
+  }
+  const ix = g.index.array; for (let i = 0; i < ix.length; i += 3) { const a = to[ix[i]], b = to[ix[i + 1]], c = to[ix[i + 2]]; if (a !== b && b !== c && a !== c) I.push(a, b, c); }
+  f = new T.BufferGeometry(); f.setAttribute('position', new T.Float32BufferAttribute(P, 3)); f.setAttribute('normal', new T.Float32BufferAttribute(N, 3)); f.setAttribute('shade', new T.Float32BufferAttribute(S, 1)); f.setIndex(I);
+  farCache.set(g, f); return f;
+}
 const lookOf = i => Array.from({length: C._optionCount()}, (_, k) => C._getLook(i, k));
 
 function makeCar(i) {
@@ -302,8 +320,9 @@ function makeCar(i) {
   const bar = [];
   if (police) for (const [z, c] of [[-.3, '#ff2030'], [.3, '#2060ff']]) { const b = new T.Mesh(new T.BoxGeometry(.18, .1, .5), new T.MeshStandardMaterial({color: '#222', emissive: c})); b.position.set(-.35, .86, z); o.add(b); bar.push(b.material); }
   if (i === 0 && level.night) { const l = new T.SpotLight('#fff0d8', 260, 95, .42, .6, 1.4); l.position.set(2.1, .25, 0); l.target.position.set(30, -1.6, 0); o.add(l, l.target); }
+  const swap = []; if (i) o.traverse(k => { if (k.isMesh && k.geometry.attributes.shade) { swap.push([k, k.geometry, farther(k.geometry)]); k.geometry = swap.at(-1)[2]; } });
   scene.add(o);
-  return {o, wheels, tail, flame, bar};
+  return {o, wheels, tail, flame, bar, swap, near: !i};
 }
 function readCar(i) {
   const p = (C._transforms() >> 2) + i * 22, h = C.HEAPF32;
@@ -348,10 +367,11 @@ function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(.05, (now - last) / 1000 || .016); last = now;
   const i = readInput(); C._tick(dt, i.steer, i.gas, i.brake, i.hand, i.nos);
-  const h = Array.from(C.HEAPF32.subarray(C._readHud() >> 2, (C._readHud() >> 2) + 28));
+  const h = Array.from(C.HEAPF32.subarray(C._readHud() >> 2, (C._readHud() >> 2) + 30));
   cars.forEach((c, n) => {
     const s = readCar(n); c.o.visible = s.active; if (!s.active) return;
     c.o.position.set(...s.pos); c.o.quaternion.set(...s.q);
+    if (n) { const d = c.o.position.distanceTo(camera.position), near = d < (c.near ? 21 : 17); if (near !== c.near) { c.near = near; for (const [k, full, far] of c.swap) { k.geometry = near ? full : far; k.visible = near || far.index.count > 360; k.castShadow = near || far.index.count > 3000; } } }
     c.wheels.forEach(([hub, sp], w) => { hub.position.y = s.hub[w]; if (w < 2) hub.rotation.y = -s.steer; sp.rotation.z = -s.spin[w]; });
     c.tail.emissiveIntensity = s.brake > .05 ? 5 : 1.2; c.flame.visible = s.nitro; if (s.nitro) c.flame.scale.x = .30 + Math.random() * .22;
     c.bar.forEach((b, k) => b.emissiveIntensity = (Math.floor(now / 110) % 4 < 2) === !k ? 9 : .2);
@@ -365,7 +385,7 @@ function frame(now) {
   drawHud(h, dt);
   frameNo++;
   if (probe && frameNo % 4 === 1) { // the car sees its real surroundings, minus itself
-    const me = cars[0].o; me.visible = false; probe.position.copy(me.position); probe.position.y += .45; probe.update(renderer, scene); me.visible = true;
+    const me = cars[0].o, off = cars.filter(c => c.o.visible && c.o.position.distanceTo(me.position) > 40); me.visible = false; for (const c of off) c.o.visible = false; probe.position.copy(me.position); probe.position.y += .45; probe.update(renderer, scene); me.visible = true; for (const c of off) c.o.visible = true;
   }
   // Step quality down on slower machines rather than drop frames.
   slow = dt > .024 ? slow + 1 : Math.max(0, slow - 1);
@@ -412,7 +432,7 @@ function drawHud(h, dt) {
   const laps = $('laps').value;
   $('times').textContent = ''; const add = t => { const d = document.createElement('div'); d.textContent = t; $('times').append(d); };
   if (m === 0) add(`Lap ${Math.min(lap + 1, laps)} of ${laps}`); if (m === 0 || m === 3) { add(time(lt)); add('Best ' + time(bl)); if (!h[24]) add('Lap not valid'); } if (m !== 3) add('Style ' + Math.round(score).toLocaleString());
-  $('heat').hidden = m !== 1; if (m === 1) { $('heatT').textContent = pst === 1 ? 'Losing them…' : 'Heat ' + Math.floor(heat); $('bust').style.width = bust * 100 + '%'; $('evade').style.width = evade * 100 + '%'; }
+  $('heat').hidden = m !== 1; if (m === 1) { $('heatT').textContent = pst === 1 ? 'Losing them…' : 'Heat ' + Math.floor(heat) + ' · ' + h[28] + ' units left'; $('bust').style.width = bust * 100 + '%'; $('evade').style.width = evade * 100 + '%'; }
   $('sub').textContent = chain > 30 ? `+${Math.round(chain).toLocaleString()}  ×${mult.toFixed(1)}` : '';
   if (state === 2 && !paid) { paid = true; C._setCash(C._getCash() + Math.round(reward)); saveGarage(); }
   let msg = '';

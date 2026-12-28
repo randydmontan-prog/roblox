@@ -398,6 +398,33 @@ static void sessionTests(int map)
 	}
 }
 
+/** A clean, quick driver must be able to win a chase, in reasonable time, on every map. */
+static void chaseTests(int map)
+{
+	EventSetup e; e.map = map; e.mode = GameMode::Pursuit; Session s; s.begin(e);
+	Driver d; d.skill = .95; double t = 0; const double dt = 1 / 60.0;
+	for (; t < 300 && s.state != Session::State::Finished; t += dt)
+	{
+		const DriverInput in = s.state == Session::State::Running ? d.update(s.track, s.player().v, s.player().here, {}, dt) : DriverInput();
+		s.think(in, dt); s.moveAndCollide(dt);
+	}
+	within("clean chase ends in escape (state)", int(s.pursuit.state), int(Pursuit::State::Escaped), int(Pursuit::State::Escaped));
+	within("clean chase length (s)", t, 45, 270);
+}
+
+/** Every car's engine is audible, close in loudness to the others and never clips. */
+static void voiceTests()
+{
+	for (int c = 0; c < kCarModels; ++c)
+	{
+		CarSynth s(48000); SynthTargets t; t.engine = carModel(c).engine; t.rpm = float(6500 * carModel(c).redline / 9100); t.load = 1;
+		std::vector<float> b(48000); s.render(b.data(), 48000, 1, t);
+		double rms = 0, pk = 0; for (size_t i = 9600; i < b.size(); ++i) { rms += b[i] * b[i]; pk = std::max(pk, double(std::fabs(b[i]))); }
+		char n[80]; snprintf(n, sizeof n, "%s: engine loudness", carModel(c).name); within(n, std::sqrt(rms / 38400), .30, .48);
+		snprintf(n, sizeof n, "%s: engine peak", carModel(c).name); within(n, pk, .4, .98);
+	}
+}
+
 static void synthTests()
 {
 	puts("\n-- audio");
@@ -434,13 +461,13 @@ int main(int argc, char** argv)
 	if (all || !strcmp(argv[1], "core"))
 	{
 		const Track t = Track::apexRidge();
-		tyreTests(); carTests(); rulesTests(t); streetTests(t); synthTests(); carMeshTests(); garageTests();
+		tyreTests(); carTests(); rulesTests(t); streetTests(t); synthTests(); voiceTests(); carMeshTests(); garageTests();
 	}
 	for (int i = 0; i < Track::kMapCount; ++i)
 		if (all || (argc > 2 && !strcmp(argv[1], "map") && atoi(argv[2]) == i))
 		{
 			const Track k = Track::make(i);
-			trackTests(k); raceTests(k, i); sessionTests(i); circuitMeshTests(k, i);
+			trackTests(k); raceTests(k, i); sessionTests(i); chaseTests(i); circuitMeshTests(k, i);
 		}
 	printf("\n%s (%d failure%s)\n", failures ? "FAILED" : "ALL PASSED", failures, failures == 1 ? "" : "s");
 	return failures ? 1 : 0;

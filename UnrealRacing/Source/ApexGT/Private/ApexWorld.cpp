@@ -45,6 +45,7 @@ namespace
 			Visit(FString::Printf(TEXT("Wall%03d"), N), M.wallChunk(I, To), true); // collision only
 		}
 		Visit(TEXT("Landmarks"), M.landmarks(), false);
+		Visit(TEXT("Crowd"), M.crowd(), false);
 		Visit(TEXT("Scenery"), M.scenery(7), false);
 		double X0, Y0, X1, Y1;
 		M.bounds(700, X0, Y0, X1, Y1);
@@ -82,19 +83,19 @@ void AApexWorld::Build(const apex::Track& Track, int32 MapIndex, double Wetness)
 	}
 	ForEachPiece(Track, [&](const FString& Name, const apex::Mesh& Mesh, bool bCollision) {
 		if (Mesh.triangles() == 0) return;
-		const bool bHidden = Name.StartsWith(TEXT("Wall"));
+		const bool bCollisionOnly = Name.StartsWith(TEXT("Wall"));
 		const FString Path = BakedPath(MapIndex, Name);
 		UStaticMesh* Asset = bBaked && FPackageName::DoesPackageExist(Path) ? LoadObject<UStaticMesh>(nullptr, *(Path + TEXT(".") + FPackageName::GetShortName(Path))) : nullptr;
 		if (!Asset)
 		{
-			AddPiece(Name, Mesh, bCollision, bHidden);
+			AddPiece(Name, Mesh, bCollision, bCollisionOnly);
 			return;
 		}
 		UStaticMeshComponent* C = AddPart<UStaticMeshComponent>(*Name);
 		C->SetMobility(EComponentMobility::Movable);
 		C->SetStaticMesh(Asset);
-		C->SetVisibility(!bHidden);
-		C->SetCastShadow(!bHidden && !Name.StartsWith(TEXT("Terrain")));
+		C->SetVisibility(!bCollisionOnly);
+		C->SetCastShadow(!bCollisionOnly && !Name.StartsWith(TEXT("Terrain")));
 		C->SetCollisionEnabled(bCollision ? ECollisionEnabled::QueryAndPhysics : ECollisionEnabled::NoCollision);
 		C->SetCollisionResponseToAllChannels(ECR_Block);
 		const TArray<FStaticMaterial>& Slots = Asset->GetStaticMaterials();
@@ -113,7 +114,7 @@ void AApexWorld::Build(const apex::Track& Track, int32 MapIndex, double Wetness)
 	{
 		UPointLightComponent* L = AddPart<UPointLightComponent>(TEXT("Lamp"));
 		L->SetIntensityUnits(ELightUnits::Lumens);
-		L->SetIntensity(14000.f); // a real sodium street lamp
+		L->SetIntensity(900.f); // scaled to this world's 5 lux sunset, not to a real lamp
 		L->SetUseTemperature(true);
 		L->SetTemperature(2900.f);
 		L->SetAttenuationRadius(3200.f);
@@ -128,11 +129,11 @@ void AApexWorld::Build(const apex::Track& Track, int32 MapIndex, double Wetness)
 	BuildEffects();
 }
 
-void AApexWorld::AddPiece(const FString& Name, const apex::Mesh& Mesh, bool bCollision, bool bHidden)
+void AApexWorld::AddPiece(const FString& Name, const apex::Mesh& Mesh, bool bCollision, bool bCollisionOnly)
 {
 	UProceduralMeshComponent* C = AddPart<UProceduralMeshComponent>(*Name);
-	C->SetVisibility(!bHidden);
-	C->SetCastShadow(!bHidden);
+	C->SetVisibility(!bCollisionOnly);
+	C->SetCastShadow(!bCollisionOnly);
 	C->bUseAsyncCooking = false; // walls must be solid before the lights go out
 	C->SetCollisionEnabled(bCollision ? ECollisionEnabled::QueryAndPhysics : ECollisionEnabled::NoCollision);
 	C->SetCollisionResponseToAllChannels(ECR_Block);

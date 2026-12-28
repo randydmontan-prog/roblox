@@ -125,7 +125,7 @@ static void circuitMeshTests(const Track& t, int id)
 		within("pit concrete faces outward (m3)", signedVolume(pit, Mat::Concrete), 1000, 6000);
 		within("ground above the pit floor (m)", high, -.5, .03);
 	}
-	audit("landmarks", lm, 1000, 60000); audit("scenery", tr, 5000, 700000);
+	audit("landmarks", lm, 1000, 60000); audit("crowd", tm.crowd(), 20000, 130000); audit("scenery", tr, 5000, 700000);
 	{
 		double clash = 0; const std::vector<TrackMesh::Plant> ps = tm.plants(7);
 		for (const auto& q : ps) { const TrackPoint w = t.sample(q.at.pos.x, q.at.pos.y); if (std::fabs(w.lateral) < t.barrier() + 3 || std::fabs(w.height - q.at.pos.z) > .2) ++clash; }

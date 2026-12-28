@@ -16,14 +16,14 @@ namespace
 	FString Clock(double S)
 	{
 		if (S <= 0) return TEXT("-:--.--");
-		const int32 Cs = FMath::FloorToInt(S * 100.0);
+		const int32 Cs = FMath::FloorToInt32(S * 100.0);
 		return FString::Printf(TEXT("%d:%02d.%02d"), Cs / 6000, Cs / 100 % 60, Cs % 100);
 	}
 }
 
 void AApexHUD::Text(const FString& S, double X, double Y, int32 Size, const FLinearColor& Color, EAlign Align)
 {
-	const FSlateFontInfo Font = FCoreStyle::GetDefaultFontStyle("Bold", FMath::Max(6, FMath::RoundToInt(Size * Scale * 0.75)));
+	const FSlateFontInfo Font = FCoreStyle::GetDefaultFontStyle("Bold", FMath::Max(6, FMath::RoundToInt32(Size * Scale * 0.75)));
 	double Left = X * Scale;
 	if (Align != EAlign::Left)
 	{
@@ -43,7 +43,7 @@ void AApexHUD::Bar(double X, double Y, double W, double H, double Fill, const FL
 
 void AApexHUD::Arc(const FVector2D& C, double Radius, double From, double To, double Thickness, const FLinearColor& Color)
 {
-	const int32 Steps = FMath::Max(2, FMath::CeilToInt(FMath::Abs(To - From) / 0.06));
+	const int32 Steps = FMath::Max(2, FMath::CeilToInt32(FMath::Abs(To - From) / 0.06));
 	FVector2D Last;
 	for (int32 I = 0; I <= Steps; ++I)
 	{
@@ -142,7 +142,7 @@ void AApexHUD::DrawDriving(const AApexGameMode& Game)
 	Arc(C, 150, A0, A0 + Sweep * Revs, 16, Revs > 0.91 ? Red : White);
 	Arc(C, 128, A0, A0 + Sweep, 9, Panel);
 	if (V.nitro > 0.005) Arc(C, 128, A0, A0 + Sweep * V.nitro, 9, V.nitroActive ? White : Teal);
-	Text(FString::FromInt(FMath::RoundToInt(V.speed * (Game.UseMph() ? 2.23694 : 3.6))), C.X, C.Y - 62, 78, White, EAlign::Center);
+	Text(FString::FromInt(FMath::RoundToInt32(V.speed * (Game.UseMph() ? 2.23694 : 3.6))), C.X, C.Y - 62, 78, White, EAlign::Center);
 	Text(Game.UseMph() ? TEXT("mph") : TEXT("km/h"), C.X, C.Y + 34, 22, Dim, EAlign::Center);
 	Text(V.gear < 0 ? FString(TEXT("R")) : V.gear == 0 ? FString(TEXT("N")) : FString::FromInt(V.gear), C.X, C.Y + 70, 42, White, EAlign::Center);
 
@@ -153,7 +153,7 @@ void AApexHUD::DrawDriving(const AApexGameMode& Game)
 		Text(FString::Printf(TEXT("%d/%d"), S.position, int32(S.cars.size())), 50, 30, 74, White);
 		Line(FString::Printf(TEXT("Lap %d of %d"), FMath::Min(P.entry.lap + 1, S.setup.laps), S.setup.laps), White);
 	}
-	if (S.setup.mode == apex::GameMode::Drift) Line(FString::Printf(TEXT("Time left %d"), FMath::CeilToInt(FMath::Max(0.0, apex::Session::kDriftTime - FMath::Max(0.0, S.clock)))), White);
+	if (S.setup.mode == apex::GameMode::Drift) Line(FString::Printf(TEXT("Time left %d"), FMath::CeilToInt32(FMath::Max(0.0, apex::Session::kDriftTime - FMath::Max(0.0, S.clock)))), White);
 	if (S.setup.mode == apex::GameMode::Circuit || S.setup.mode == apex::GameMode::TimeTrial)
 	{
 		Line(Clock(P.entry.lapTime), P.entry.lapValid ? White : Red);
@@ -161,17 +161,17 @@ void AApexHUD::DrawDriving(const AApexGameMode& Game)
 		Line(TEXT("Best ") + Clock(Game.GetBestLap()), Dim);
 	}
 	Line(FString::Printf(TEXT("Style %d"), int32(S.style.total)), Teal);
-	if (V.damage > 0.02) Line(FString::Printf(TEXT("Damage %d%%"), FMath::RoundToInt(V.damage * 100)), Amber);
+	if (V.damage > 0.02) Line(FString::Printf(TEXT("Damage %d%%"), FMath::RoundToInt32(V.damage * 100)), Amber);
 	if (S.style.chain > 1.0) Text(FString::Printf(TEXT("%d  x%.1f"), int32(S.style.chain), S.style.multiplier), Width / 2, 760, 52, Amber, EAlign::Center);
 
 	if (S.setup.mode == apex::GameMode::Pursuit && S.clock > 0)
 	{
-		Text(FString::Printf(TEXT("Heat %d"), int32(S.pursuit.heat)), Width / 2, 34, 40, Amber, EAlign::Center);
+		Text(FString::Printf(TEXT("Heat %d   Units left %d"), int32(S.pursuit.heat), S.unitsLeft()), Width / 2, 34, 40, Amber, EAlign::Center);
 		const bool bLosing = S.pursuit.evade > 0.01;
 		Bar(Width / 2 - 180, 92, 360, 14, bLosing ? S.pursuit.evade : S.pursuit.bust, bLosing ? Teal : Red);
 		Text(bLosing ? TEXT("Losing them") : TEXT("Keep moving"), Width / 2, 112, 24, White, EAlign::Center);
 	}
-	if (S.clock < 0) Text(FString::FromInt(FMath::Clamp(FMath::CeilToInt(-S.clock), 1, 3)), Width / 2, 300, 190, White, EAlign::Center);
+	if (S.clock < 0) Text(FString::FromInt(FMath::Clamp(FMath::CeilToInt32(-S.clock), 1, 3)), Width / 2, 300, 190, White, EAlign::Center);
 	else if (S.clock < 1.0) Text(TEXT("Go"), Width / 2, 300, 190, Teal, EAlign::Center);
 
 	const apex::TrackNode& N = S.track.at(P.here.index);

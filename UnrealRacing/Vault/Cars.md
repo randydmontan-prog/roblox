@@ -26,3 +26,9 @@ The makes are named only as references. The numbers in `ApexGarage.h` are tuned 
 Choose **Garage** in the main menu. Up and down pick a row, left and right change it, Enter buys an upgrade, Esc goes back. Run `apex_build_materials.py` again after updating: it bakes the new cars, wings, kits, wheels and the room, and adds the paint-finish and window-tint settings.
 
 ![[cars-and-garage.jpg]]
+
+## How they differ to drive
+
+Grip at each axle, resistance to rotating and gearing vary per car (`CarModel` in `ApexGarage.h`), on top of mass, power and drag. The Pikelet and Kestrine are planted at the rear, the Morrow breaks loose first, and the Zephra changes direction fastest.
+
+Engine voices (`CarSynth::voice`): burbling V8 (Corriva, Morrow), turbo four (Pikelet), turbo straight six (Ostrel, Sorano), flat-plane V8 (Zephra), flat six (Kestrine). Each has its own firing order, exhaust colour and redline.

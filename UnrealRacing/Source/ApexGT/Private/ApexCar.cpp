@@ -114,7 +114,7 @@ AApexCar::AApexCar()
 	HeadLight->SetupAttachment(Chassis);
 	HeadLight->SetRelativeLocationAndRotation(FVector(212, 0, 20), FRotator(-3.5, 0, 0));
 	HeadLight->SetIntensityUnits(ELightUnits::Candelas);
-	HeadLight->SetIntensity(9000.f);
+	HeadLight->SetIntensity(700.f); // in step with the dusk sun
 	HeadLight->SetAttenuationRadius(11000.f);
 	HeadLight->SetInnerConeAngle(10.f);
 	HeadLight->SetOuterConeAngle(32.f);
@@ -126,6 +126,7 @@ AApexCar::AApexCar()
 	NitroLight->SetLightColor(FLinearColor(0.2f, 0.6f, 1.f));
 	NitroLight->SetAttenuationRadius(700.f);
 	NitroLight->SetCastShadows(false);
+	NitroLight->SetIntensityUnits(ELightUnits::Candelas);
 	NitroLight->SetIntensity(0.f);
 
 	GlowLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("GlowLight"));
@@ -133,6 +134,7 @@ AApexCar::AApexCar()
 	GlowLight->SetRelativeLocation(FVector(0, 0, -30));
 	GlowLight->SetAttenuationRadius(320.f);
 	GlowLight->SetCastShadows(false);
+	GlowLight->SetIntensityUnits(ELightUnits::Candelas);
 	GlowLight->SetIntensity(0.f);
 
 	for (int32 I = 0; I < 2; ++I)
@@ -143,6 +145,7 @@ AApexCar::AApexCar()
 		B->SetLightColor(I ? FLinearColor(0.05f, 0.15f, 1.f) : FLinearColor(1.f, 0.03f, 0.03f));
 		B->SetAttenuationRadius(2600.f);
 		B->SetCastShadows(false);
+		B->SetIntensityUnits(ELightUnits::Candelas);
 		B->SetIntensity(0.f);
 		Beacons.Add(B);
 	}
@@ -235,7 +238,7 @@ void AApexCar::ApplyLook(FApexCarMeshes& Meshes, const apex::CarLook& Look)
 	}
 	WheelOut = Look.pick[CL::Kit] == 2 ? 0.03f : 0.f;
 	GlowLight->SetLightColor(Swatch(CL::Glow, Look));
-	GlowLight->SetIntensity(Look.pick[CL::Glow] ? 1800.f : 0.f);
+	GlowLight->SetIntensity(Look.pick[CL::Glow] ? 3.f : 0.f);
 }
 
 void AApexCar::ShowAt(const FVector& Where)
@@ -328,7 +331,7 @@ void AApexCar::UpdateVisuals(const apex::CarSlot& Slot, float DeltaSeconds, floa
 	if (TailLight) TailLight->SetScalarParameterValue(TEXT("GlowStrength"), V.input.brake > 0.05 ? 32.f : 8.f);
 
 	Flame->SetVisibility(bNitro);
-	NitroLight->SetIntensity(bNitro ? FMath::FRandRange(6000.f, 11000.f) : 0.f);
+	NitroLight->SetIntensity(bNitro ? FMath::FRandRange(10.f, 18.f) : 0.f);
 	if (bNitro)
 	{
 		const double Length = FMath::FRandRange(0.35, 0.65);
@@ -338,12 +341,14 @@ void AApexCar::UpdateVisuals(const apex::CarSlot& Slot, float DeltaSeconds, floa
 	if (bPolice)
 	{
 		const bool bRed = FMath::Fmod(GetWorld()->GetTimeSeconds() * 4.5 + Slot.number * 0.13, 1.0) < 0.5;
-		Beacons[0]->SetIntensity(bRed ? 60000.f : 0.f);
-		Beacons[1]->SetIntensity(bRed ? 0.f : 60000.f);
+		Beacons[0]->SetIntensity(bRed ? 100.f : 0.f);
+		Beacons[1]->SetIntensity(bRed ? 0.f : 100.f);
 	}
 
 	apex::SynthTargets T;
-	T.rpm = float(V.rpm());
+	const apex::CarModel& Model = apex::carModel(Slot.look[apex::CarLook::Model]);
+	T.engine = Model.engine;
+	T.rpm = float(V.rpm() * Model.redline / V.p.limiterRpm);
 	T.load = float(V.appliedThrottle);
 	T.squeal = float(Squeal);
 	T.speed = bPlayer ? SpeedMs : 0.f;

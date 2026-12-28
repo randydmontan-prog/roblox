@@ -18,6 +18,13 @@ function Install-App($Id, $Name, $Extra) {
     & winget @list | Out-Host
 }
 
+# Waits for the editor alone; helpers it leaves running must not hold this up.
+function Invoke-Editor([string[]]$List) {
+    $p = Start-Process $Editor -PassThru -ArgumentList $List
+    $null = $p.Handle
+    $p.WaitForExit()
+}
+
 function Find-Unreal {
     $key = Get-ItemProperty 'HKLM:\SOFTWARE\EpicGames\Unreal Engine\5.9' -ErrorAction SilentlyContinue
     if ($key -and (Test-Path (Join-Path $key.InstalledDirectory 'Engine\Build\BatchFiles\Build.bat'))) { return $key.InstalledDirectory }
@@ -33,7 +40,7 @@ function Find-Unreal {
 function Test-Compiler {
     $where = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
     if (-not (Test-Path $where)) { return $false }
-    return [bool](& $where -latest -products * -version '[17.14,18.0)' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath)
+    return [bool](& $where -latest -products * -version '[17.14,19.0)' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath)
 }
 
 # 1. C++ compiler
@@ -72,11 +79,15 @@ if ($failed) {
 
 # 4. Materials and maps
 $Baked = Join-Path $Root 'Content\Generated\Meshes\SM_Map2_Terrain.uasset'
-if ($Rebake -or -not (Test-Path $Baked)) {
+$Stamp = Join-Path $Root 'Content\Generated\bake_version.txt'
+$Wanted = [regex]::Match((Get-Content (Join-Path $Root 'Content\Python\apex_build_materials.py') -Raw), 'BAKE_VERSION = (\d+)').Groups[1].Value
+function Test-Baked { (Test-Path $Baked) -and (Test-Path $Stamp) -and ((Get-Content $Stamp -Raw).Trim() -eq $Wanted) }
+if ($Rebake -or -not (Test-Baked)) {
+    Remove-Item $Stamp -ErrorAction SilentlyContinue
     Say 'Building materials and maps. Unreal opens, works for a while and closes itself.'
     $script = (Join-Path $Root 'Content\Python\apex_build_materials.py') -replace '\\', '/'
-    Start-Process $Editor -Wait -ArgumentList "`"$Project`"", "-ExecutePythonScript=`"$script`"", "-abslog=`"$(Join-Path $Logs 'bake.txt')`""
-    if (-not (Test-Path $Baked)) {
+    Invoke-Editor "`"$Project`"", "-ExecutePythonScript=`"$script`"", "-abslog=`"$(Join-Path $Logs 'bake.txt')`""
+    if (-not (Test-Baked)) {
         $lines = Select-String -Path (Join-Path $Logs 'bake.txt') -Pattern 'LogPython: Error|LogMaterial: Error|Fatal error|Traceback' -ErrorAction SilentlyContinue | Select-Object -First 60 -ExpandProperty Line
         if ($lines) { $lines | Set-Clipboard }
         Stop-Setup "The maps did not finish. Any errors found are on your clipboard: paste them to Claude. Full log: $(Join-Path $Logs 'bake.txt')"
@@ -89,7 +100,7 @@ $Screen = '-windowed', '-ResX=1920', '-ResY=1080'
 if ($Benchmark -or -not (Test-Path $Report)) {
     Say 'Testing the frame rate. The car drives itself for a few minutes; the first run also prepares shaders.'
     Remove-Item $Report -ErrorAction SilentlyContinue
-    Start-Process $Editor -Wait -ArgumentList (@("`"$Project`"", '-game', '-ApexBenchmark') + $Screen)
+    Invoke-Editor (@("`"$Project`"", '-game', '-ApexBenchmark') + $Screen)
 }
 if (Test-Path $Report) { Get-Content $Report | Out-Host; Get-Content $Report | Set-Clipboard; Write-Host 'These results are on your clipboard, and screenshots are in the Saved folder.' }
 else { Write-Host 'No frame-rate result was written. The game will still start.' -ForegroundColor Yellow }

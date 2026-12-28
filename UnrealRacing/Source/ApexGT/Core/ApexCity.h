@@ -28,6 +28,17 @@ struct CityKit
 	{
 		picture(m, f.at(u0, z0, d), f.at(u1, z0, d), f.at(u1, z1, d), f.at(u0, z1, d), {s1, t1, s0, t1, s0, t0, s1, t0}, shade);
 	}
+	/** Sponsor board: atlas signs side by side on a backing panel, one every 8 heights at most. */
+	static void hoarding(Mesh& m, const WallFrame& f, double w, double z0, double z1, double d, int first)
+	{
+		static const int sponsor[8] = {9, 3, 12, 1, 2, 10, 4, 14}; // the shops that read well at speed
+		const double h = z1 - z0; const int n = std::max(1, int(w / (h * 8) + .3)); const double each = w / n, sw = std::min(each * .97, h * 8);
+		for (int i = 0; i < n; ++i)
+		{
+			const int s = sponsor[(first + i) & 7]; const double u = -w / 2 + each * (i + .5), zm = (z0 + z1) / 2, sh = sw / 8;
+			poster(m, f, u - sw / 2, u + sw / 2, zm - sh / 2, zm + sh / 2, d, (s % 2) * .5 + .006, (s / 2) * .0625 + .005, (s % 2) * .5 + .494, (s / 2) * .0625 + .0575, .92);
+		}
+	}
 	static void wall(Mesh& m, Mat k, const WallFrame& f, double u0, double u1, double z0, double z1, double d = 0)
 	{
 		if (u1 - u0 > 1e-3 && z1 - z0 > 1e-3) m.quad(k, f.at(u0, z0, d), f.at(u1, z0, d), f.at(u1, z1, d), f.at(u0, z1, d));
@@ -256,9 +267,25 @@ struct CityKit
 			for (int k = e == 2 ? floors : 0; k < floors; ++k) for (int q = -1; q <= 1; ++q) // nobody sees the back
 			{
 				const double u = q * r * .6, z0 = H0 + k * fh + sill;
-				if (g.next01() < .25) continue;
-				wall(m, g.next01() < .2 ? Mat::LitWindow : Mat::Window, side[e], u - .6, u + .6, z0, z0 + 1.7, .02);
+				if (g.next01() < .29) continue;
+				wall(m, trim, side[e], u - .68, u + .68, z0 - .02, z0 + 1.78, .02);
+				if (g.next01() < .2)
+				{
+					const int c = int(g.next01() * 8) & 7;
+					poster(m, side[e], u - .58, u + .58, z0 + .06, z0 + 1.7, .03, (c % 4) * .25 + .03, .5 + (c / 4) * .25 + .01, (c % 4) * .25 + .15, .5 + (c / 4) * .25 + .16, .4);
+				}
+				else wall(m, Mat::Window, side[e], u - .58, u + .58, z0 + .06, z0 + 1.7, .03);
+				if (style < 2) wall(m, trim, side[e], u - .58, u + .58, z0 + .90, z0 + .97, .04); // sash bar
+				wall(m, Mat::Stone, side[e], u - .78, u + .78, z0 - .16, z0 - .02, .08);
 			}
+			if (e == 2) continue;
+			// Returns of the street front, string courses, a coping and a rainwater pipe.
+			const double c0 = e ? r - .7 : -r, c1 = e ? r : -r + .7;
+			bar(m, top, side[e], c0, c1, H0 + .2, H + 1.08, 0, .06);
+			ledge(m, top, side[e], -r, r, H0 - .1, H0 + .2, .08, true);
+			ledge(m, top, side[e], -r, r, H + 1.08, H + 1.32, .10, true);
+			for (int k = 2; k < floors; k += 3) ledge(m, top, side[e], -r, r, H0 + k * fh - .1, H0 + k * fh + .08, .05, true);
+			bar(m, Mat::Interior, side[e], r * .3, r * .3 + .11, .1, H + .3, 0, .13);
 		}
 		const Vec3 mid = f.at(0, H, -d * .5);
 		m.box(Mat::Patch, mid + Z * .2, f.u, Z.cross(f.u), Z, {h, d * .5, .2});

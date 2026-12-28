@@ -31,6 +31,19 @@ def import_textures():
         EAL.save_loaded_asset(n)
 
 
+# Raise this whenever meshes, material slots or graphs change: older baked content is then rebuilt.
+BAKE_VERSION = 2
+STAMP = unreal.Paths.project_content_dir() + "Generated/bake_version.txt"
+
+
+def up_to_date():
+    try:
+        with open(STAMP) as f:
+            return f.read().strip() == str(BAKE_VERSION)
+    except OSError:
+        return False
+
+
 class Graph:
     """Small helper: one material, with short calls for the node types used here."""
 
@@ -38,7 +51,10 @@ class Graph:
         path = f"{GEN}/{name}"
         if EAL.does_asset_exist(path):
             self.m = unreal.load_asset(path)
-            MEL.delete_all_material_expressions(self.m)
+            for _ in range(8):  # one pass can leave nodes behind
+                MEL.delete_all_material_expressions(self.m)
+                if MEL.get_num_material_expressions(self.m) == 0:
+                    break
         else:
             self.m = TOOLS.create_asset(name, GEN, unreal.Material, unreal.MaterialFactoryNew())
         self.y = 0
@@ -179,7 +195,10 @@ t = lerp(t, dot(t, .3333), Grey);
 float2 e = q * Size / 315.;
 float3 soil = lerp(Texture2DSample(E, ESampler, e).rgb, Texture2DSample(E, ESampler, e.yx * .43 + .2).rgb, .3 + .4 * far);
 t = lerp(t, soil, .9 * smoothstep(.25, .75, S.r + (g - 1) * .35));"""
-        if soil else "t *= 1 - .4 * S.r;")
+        if soil else """
+float ly = P.z * .0042 + f.fbm(P * .0005) * 2.2; // layered beds, only where the rock is red
+float bed = f.fbm(float3(ly, 3.3, 7.7));
+t *= lerp(lerp(float3(.60, .52, .50), float3(1.34, 1.20, 1.05), smoothstep(.25, .75, bed)), 1, Grey) * (1 - .4 * S.r);""" if name == "Rock" else "t *= 1 - .4 * S.r;")
     g.out(P.MP_BASE_COLOR, g.hlsl(NOISE + UV + base + extra + "return t * C * lerp(1, .52, saturate(W)) * lerp(1, .55, Pool);", 3,
                                   T=tc, P=w, N=n, Eye=eye, Size=size, C=tint, S=shade, W=wet, Pool=water, Grey=g.scalar("Grey", 0), **earth))
     g.out(P.MP_ROUGHNESS, g.hlsl(NOISE + "float r = R - .20 * S.r + (f.fbm(P * .02) - .5) * .10; r = lerp(r, r * .45, saturate(W)); return lerp(r, .03, Pool);", 1,
@@ -299,6 +318,27 @@ def decal(name, code, color, lit):
     g.done(instanced=True)
 
 
+def detail(editor, path, mesh):
+    """Nanite for scenery, ordinary levels of detail for cars."""
+    if "SM_Car" in path or "SM_Wheel" in path:
+        # Glass cannot be Nanite, so cars use ordinary levels of detail.
+        steps = [(1.0, 1.0), (.45, .30), (.15, .12), (.05, .04)]
+        options = unreal.StaticMeshReductionOptions(
+            auto_compute_lod_screen_size=False,
+            reduction_settings=[unreal.StaticMeshReductionSettings(percent_triangles=t, screen_size=z) for t, z in steps])
+        editor.set_lods(mesh, options)
+    elif "_Road" not in path and "_Wall" not in path and "SM_Tuft" not in path:
+        # Roads and walls keep exact triangles, because cars collide with them.
+        s = editor.get_nanite_settings(mesh)
+        s.set_editor_property("enabled", True)
+        if "SM_Plant" in path:  # crowns stay full as they shrink
+            if hasattr(unreal, "NaniteShapePreservation"):
+                s.set_editor_property("shape_preservation", unreal.NaniteShapePreservation.PRESERVE_AREA)
+            else:
+                s.set_editor_property("preserve_area", True)
+        editor.set_nanite_settings(mesh, s, apply_changes=True)
+
+
 def bake():
     """Geometry as assets, so Nanite, distance fields and Lumen's surface cache all work."""
     lib = unreal.ApexBakeLibrary
@@ -312,20 +352,10 @@ def bake():
             for path in lib.bake_shared() if index == 0 else lib.bake_map(index - 1):
                 path = str(path)
                 mesh = unreal.load_asset(path)
-                if "SM_Car" in path or "SM_Wheel" in path:
-                    # Glass cannot be Nanite, so cars use ordinary levels of detail.
-                    steps = [(1.0, 1.0), (.45, .30), (.15, .12), (.05, .04)]
-                    options = unreal.StaticMeshReductionOptions(
-                        auto_compute_lod_screen_size=False,
-                        reduction_settings=[unreal.StaticMeshReductionSettings(percent_triangles=t, screen_size=z) for t, z in steps])
-                    editor.set_lods(mesh, options)
-                elif "_Road" not in path and "_Wall" not in path and "SM_Tuft" not in path:
-                    # Roads and walls keep exact triangles, because cars collide with them.
-                    s = editor.get_nanite_settings(mesh)
-                    s.enabled = True
-                    if "SM_Plant" in path:
-                        s.preserve_area = True  # crowns stay full as they shrink
-                    editor.set_nanite_settings(mesh, s, apply_changes=True)
+                try:
+                    detail(editor, path, mesh)
+                except Exception as error:  # an optional setting must not cost the whole map
+                    unreal.log_error(f"Neon Redline: detail settings failed for {path}: {error}")
                 EAL.save_loaded_asset(mesh)
 
 
@@ -354,6 +384,8 @@ def run(with_bake=True):
     decal("M_Skid", "float e = smoothstep(0, .18, U.y) * smoothstep(1, .82, U.y); return A * e * lerp(.55, 1, f.fbm(P * .25));", (.012, .012, .013), False)
     if with_bake:
         bake()
+        with open(STAMP, "w") as f:
+            f.write(str(BAKE_VERSION))
     unreal.log("Neon Redline: materials and maps are ready. Press Play.")
 
 

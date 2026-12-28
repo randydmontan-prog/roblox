@@ -33,6 +33,7 @@ struct CarSlot
 	CarLook look;
 	double assistSteer = 0;
 	uint32_t teleports = 0; // bumped whenever the rules move the car directly
+	double duty = 0;   // seconds a police unit has left before it breaks off
 	double impact = 0; // last collision strength, m/s; decays, drives sound and shake
 };
 
@@ -59,6 +60,7 @@ public:
 		cars.clear();
 		style = StyleScore();
 		pursuit = Pursuit();
+		sent = 0;
 		state = State::Countdown;
 		clock = -4.0;
 		reward = 0;
@@ -85,8 +87,8 @@ public:
 			}
 			else
 			{
-				Garage().apply(c.v, false);
-				c.v.gripScale = s.arcade ? 1.06 : 1.0;
+				Garage().apply(c.v, false, c.look[CarLook::Model]);
+				c.v.gripScale *= s.arcade ? 1.06 : 1.0;
 				c.v.assists.stability = true;
 				c.ai.skill = lerpd(0.86, 0.985, s.difficulty) + g.range(-0.018, 0.018);
 				c.ai.aggression = g.range(0.3, 0.9);
@@ -125,6 +127,7 @@ public:
 			{
 				const CarSlot& p = cars[0];
 				in = c.cop.update(track, c.v, c.here, {gapTo(c, p), p.here.lateral, p.v.speed}, around, pursuit.heat, dt);
+				if (c.duty <= 0) { in.throttle = std::min(in.throttle, c.v.speed > 14 ? 0.0 : 0.3); in.nitro = false; }
 				if (c.cop.wantsReset && distance(c, p) > 60) c.active = false; // despawn, dispatch sends another
 				if (state == State::Finished) { in = DriverInput(); in.brake = 1; }
 			}
@@ -160,6 +163,14 @@ public:
 		c.v.placeAt(p, f, u);
 		++c.teleports;
 		c.hint = -1;
+	}
+	/** Police units still to be dealt with; outlast them all and the chase is won. */
+	static constexpr int kUnits = 9;
+	int unitsLeft() const
+	{
+		int n = kUnits - sent;
+		for (const CarSlot& c : cars) n += c.police && c.active && c.duty > 0;
+		return n;
 	}
 	void recoverPlayer() { resetTo(cars[0], cars[0].here.s, clampd(cars[0].here.lateral, -3.0, 3.0)); style.crash(); }
 
@@ -207,6 +218,7 @@ public:
 private:
 	int finishers = 0;
 	double dispatch = 0;
+	int sent = 0;
 
 	static double distance(const CarSlot& a, const CarSlot& b) { return (a.v.body.pos - b.v.body.pos).len(); }
 	void locate(CarSlot& c)
@@ -277,6 +289,7 @@ private:
 		{
 			if (!c.police || !c.active) continue;
 			const double d = distance(c, p);
+			c.duty -= dt;
 			if (d > 420) { c.active = false; continue; }
 			nearestCop = std::min(nearestCop, d);
 			++live;
@@ -284,7 +297,7 @@ private:
 		pursuit.update(p.v.speed, nearestCop, dt);
 		dispatch -= dt;
 		// Reinforcements arrive from behind while the chase is hot, none while escaping.
-		if (clock > 1.5 && live < pursuit.unitsWanted() && dispatch <= 0 && pursuit.state == Pursuit::State::Chasing)
+		if (clock > 1.5 && sent < kUnits && live < pursuit.unitsWanted() && dispatch <= 0 && pursuit.state == Pursuit::State::Chasing)
 			for (CarSlot& c : cars)
 				if (c.police && !c.active)
 				{
@@ -295,7 +308,9 @@ private:
 					for (WheelState& w : c.v.wheel) w.omega = speed / c.v.p.wheelRadius;
 					c.v.damage = 0;
 					c.active = true;
+					c.duty = 38.0;
 					locate(c);
+					++sent;
 					dispatch = 6.0;
 					break;
 				}

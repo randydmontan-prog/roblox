@@ -255,7 +255,7 @@ void AApexGameMode::Tick(float DeltaSeconds)
 
 	float& Best = Profile->BestLaps[Setup.map];
 	const float Lap = float(Session.player().entry.bestLap);
-	if (Lap > 0.f && (Best <= 0.f || Lap < Best)) { Best = Lap; Save(); }
+	if (!bBenchmark && Lap > 0.f && (Best <= 0.f || Lap < Best)) { Best = Lap; Save(); }
 	if (Session.state == apex::Session::State::Finished && !bPaidOut) FinishEvent();
 }
 
@@ -345,6 +345,13 @@ void AApexGameMode::Change(int32 Step)
 	}
 }
 
+// Building a circuit takes tens of milliseconds, so the menu must not do it every frame.
+static FString MapName(int32 Map)
+{
+	static const FString Names[] = {UTF8_TO_TCHAR(apex::Track::make(0).info.name), UTF8_TO_TCHAR(apex::Track::make(1).info.name), UTF8_TO_TCHAR(apex::Track::make(2).info.name)};
+	return Names[FMath::Clamp(Map, 0, 2)];
+}
+
 void AApexGameMode::DescribeRow(int32 Index, FString& Label, FString& Value) const
 {
 	Value.Reset();
@@ -353,11 +360,11 @@ void AApexGameMode::DescribeRow(int32 Index, FString& Label, FString& Value) con
 	{
 	case RowStart: Label = TEXT("Start event"); break;
 	case RowGarage: Label = TEXT("Garage"); Value = UTF8_TO_TCHAR(apex::carModel(Setup.look.pick[apex::CarLook::Model]).name); break;
-	case RowMap: Label = TEXT("Map"); Value = UTF8_TO_TCHAR(apex::Track::make(Setup.map).info.name); break;
+	case RowMap: Label = TEXT("Map"); Value = MapName(Setup.map); break;
 	case RowMode: Label = TEXT("Event"); Value = UTF8_TO_TCHAR(apex::modeName(Setup.mode)); break;
 	case RowLaps: Label = TEXT("Laps"); Value = FString::FromInt(Setup.laps); break;
 	case RowOpponents: Label = TEXT("Opponents"); Value = FString::FromInt(Setup.opponents); break;
-	case RowDifficulty: Label = TEXT("Difficulty"); Value = FString::Printf(TEXT("%d%%"), FMath::RoundToInt(Setup.difficulty * 100)); break;
+	case RowDifficulty: Label = TEXT("Difficulty"); Value = FString::Printf(TEXT("%d%%"), FMath::RoundToInt32(Setup.difficulty * 100)); break;
 	case RowWeather: Label = TEXT("Road"); Value = Setup.wetness > 0 ? TEXT("Wet") : TEXT("Dry"); break;
 	case RowGears: Label = TEXT("Gearbox"); Value = Setup.manualGears ? TEXT("Manual") : TEXT("Automatic"); break;
 	case RowHandling: Label = TEXT("Handling"); Value = Setup.arcade ? TEXT("Street") : TEXT("Simulation"); break;

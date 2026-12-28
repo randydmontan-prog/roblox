@@ -1,6 +1,7 @@
 #include "ApexBridge.h"
 
 #include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshSourceData.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -171,7 +172,11 @@ UStaticMesh* ApexBridge::MakeStaticMesh(UObject* Outer, const apex::Mesh& Source
 		const apex::MeshPart& P = Source.part[K];
 		if (P.idx.empty()) continue;
 		const FName Slot(*FString::Printf(TEXT("Mat%d"), K));
-		Mesh->GetStaticMaterials().Add(FStaticMaterial(nullptr, Slot, Slot));
+		FStaticMaterial Material(nullptr, Slot);
+#if WITH_EDITORONLY_DATA
+		Material.ImportedMaterialSlotName = Slot;
+#endif
+		Mesh->GetStaticMaterials().Add(Material);
 		const FPolygonGroupID Group = Builder.AppendPolygonGroup();
 		Attributes.GetPolygonGroupMaterialSlotNames()[Group] = Slot;
 		TArray<FVertexInstanceID> Corners;
@@ -181,7 +186,10 @@ UStaticMesh* ApexBridge::MakeStaticMesh(UObject* Outer, const apex::Mesh& Source
 			const FVertexInstanceID Id = Builder.AppendInstance(Builder.AppendVertex(ToUE(P.v[I])));
 			Builder.SetInstanceNormal(Id, DirToUE(P.n[I]));
 			Builder.SetInstanceUV(Id, FVector2D(P.uv[2 * I], P.uv[2 * I + 1]), 0);
-			Builder.SetInstanceColor(Id, FVector4f(P.shade.empty() ? 0.f : float(P.shade[I]), 0.f, 0.f, 1.f));
+			// The mesh build stores colours as sRGB; undo that here so materials read back the same number.
+			const float Shade = P.shade.empty() ? 0.f : FMath::Clamp(float(P.shade[I]), 0.f, 1.f);
+			const FLinearColor Stored = FLinearColor::FromSRGBColor(FColor(uint8(FMath::RoundToInt32(Shade * 255.f)), 0, 0));
+			Builder.SetInstanceColor(Id, FVector4f(Stored.R, 0.f, 0.f, 1.f));
 			Corners.Add(Id);
 		}
 		for (size_t I = 0; I + 2 < P.idx.size(); I += 3)

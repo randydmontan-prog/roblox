@@ -27,7 +27,7 @@ public:
 	virtual void Tick(float DeltaSeconds) override;
 
 private:
-	void AddPiece(const FString& Name, const apex::Mesh& Mesh, bool bCollision, bool bHidden);
+	void AddPiece(const FString& Name, const apex::Mesh& Mesh, bool bCollision, bool bCollisionOnly);
 	void BuildSky(const apex::TrackInfo& Info, double Wetness);
 	void BuildPlants(const apex::Track& Track);
 	void BuildGrass(const apex::Track& Track);

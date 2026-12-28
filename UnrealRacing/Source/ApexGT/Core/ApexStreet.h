@@ -78,7 +78,7 @@ struct Pursuit
 	bool engaged = false;  // a unit has made contact, so there is something to escape from
 
 	int unitsWanted() const { return std::min(6, 1 + int(heat)); }
-	int payout() const { return state == State::Escaped ? int(1500 * heat + 25 * elapsed) : 0; }
+	int payout() const { return state == State::Escaped ? int(800 * heat + 10 * elapsed) : 0; }
 
 	void update(double playerSpeed, double nearestCop, double dt)
 	{
@@ -129,7 +129,7 @@ public:
 			in.steer = lerpd(in.steer, clampd(steer / v.p.maxSteer, -1.0, 1.0), blend);
 			const double corner = t.at(here.index + int(v.speed * 0.12 / t.step)).offLineSpeed * 0.97;
 			const double push = saturate(target.speed / 15.0);
-			const double want = std::min(corner, target.speed + (target.gap > 6.5 ? 3.0 + 6.0 * courage * push : push));
+			const double want = std::min(corner, target.speed + (target.gap > 5.2 ? 3.0 + 7.0 * courage * push : 1.0 + 3.0 * courage * push));
 			const double e = want - v.speed;
 			in.throttle = saturate(0.4 + 0.4 * e);
 			in.brake = e < -1.0 ? saturate(-0.35 * (e + 1.0)) : 0.0;

@@ -25,4 +25,5 @@ protected:
 private:
 	apex::CarSynth Synth;
 	std::atomic<float> Rpm{1500.f}, Load{0.f}, Squeal{0.f}, Speed{0.f}, Rumble{0.f}, Volume{0.f}, Siren{0.f};
+	std::atomic<int32> Engine{4};
 };

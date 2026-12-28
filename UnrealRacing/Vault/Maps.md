@@ -28,3 +28,5 @@ An original city. `ApexCity.h` holds the building kit: brick, stone, stucco and 
 Top: before and after from the start line. Bottom: the new streets. Browser preview, not Unreal.
 
 ![[palmera-bay.jpg]]
+
+![[audit-update.jpg]]

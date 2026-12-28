@@ -54,7 +54,7 @@ EMSCRIPTEN_KEEPALIVE int buildTrack()
 	{
 		const Track& t = g.track; const TrackMesh m(t);
 		for (int i = 0; i < t.count(); i += 100) { const int to = std::min(i + 100, t.count()); meshes.push_back(m.roadChunk(i, to)); meshes.push_back(m.detailChunk(i, to)); }
-		meshes.push_back(m.landmarks()); meshes.push_back(m.scenery(7));
+		meshes.push_back(m.landmarks()); meshes.push_back(m.crowd()); meshes.push_back(m.scenery(7));
 		double x0, y0, x1, y1; m.bounds(420, x0, y0, x1, y1);
 		meshes.push_back(m.terrain(x0, y0, int((x1 - x0) / 10), int((y1 - y0) / 10), 10));
 	}
@@ -125,7 +125,7 @@ EMSCRIPTEN_KEEPALIVE float* readHud()
 	hud.clear();
 	for (double f : {v.speedKmh(), v.rpm(), double(v.gear), v.nitro, double(int(g.state)), g.clock, double(g.position), double(racers), double(p.entry.lap), p.entry.lapTime,
 		p.entry.lastLap, p.entry.bestLap, g.style.total, g.style.chain, g.style.multiplier, g.pursuit.heat, g.pursuit.bust, g.pursuit.evade, double(int(g.pursuit.state)), double(g.reward),
-		v.damage, double(p.here.index), v.slipstream, g.nearestCop, double(p.entry.lapValid), v.accelLat / kGravity, p.entry.progress, v.driftAngle}) hud.push_back(float(f));
+		v.damage, double(p.here.index), v.slipstream, g.nearestCop, double(p.entry.lapValid), v.accelLat / kGravity, p.entry.progress, v.driftAngle, double(g.unitsLeft()), carModel(p.look[CarLook::Model]).redline / v.p.limiterRpm}) hud.push_back(float(f));
 	return hud.data();
 }
 EMSCRIPTEN_KEEPALIVE int nodeCount() { return g.track.count(); }
@@ -137,7 +137,7 @@ EMSCRIPTEN_KEEPALIVE float* sound(int frames, double rate)
 	const Vehicle& v = g.cars[0].v; double sl = 0, ru = 0;
 	for (const WheelState& w : v.wheel) if (w.contact) { sl = std::max(sl, saturate((w.tire.saturation - 1.0) / 1.5) * saturate(w.tire.slipSpeed / 6)); if (w.surface == Surface::Kerb && g.track.info.theme != Theme::NeonCoast) ru = 1; }
 	double si = 0; for (const CarSlot& c : g.cars) if (c.police && c.active) si = std::max(si, saturate(1 - (c.v.body.pos - v.body.pos).len() / 160) * .8);
-	tone.siren = float(si); tone.rpm = float(v.rpm()); tone.load = float(v.appliedThrottle); tone.squeal = float(sl); tone.speed = float(v.speed); tone.rumble = float(ru);
+	tone.siren = float(si); const CarModel& k = carModel(g.cars[0].look[CarLook::Model]); tone.engine = k.engine; tone.rpm = float(v.rpm() * k.redline / v.p.limiterRpm); tone.load = float(v.appliedThrottle); tone.squeal = float(sl); tone.speed = float(v.speed); tone.rumble = float(ru);
 	audio.resize(size_t(frames)); synth.render(audio.data(), frames, 1, tone); return audio.data();
 }
 }

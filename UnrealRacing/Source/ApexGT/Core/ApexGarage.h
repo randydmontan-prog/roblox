@@ -11,18 +11,22 @@ struct CarModel
 	const char* name;
 	const char* blurb;
 	double mass, power, grip, cdA; // mass and drag absolute, the rest relative to the reference car
+	double front, rear;            // tyre grip per axle: more at the rear is planted, more at the front turns in
+	double yaw, gearing;           // resistance to rotating, and final drive
+	int engine;                    // CarSynth voice
+	double redline;                // rpm shown and heard at the limiter
 };
 constexpr int kCarModels = 7;
 inline const CarModel& carModel(int i)
 {
 	static const CarModel m[kCarModels] = {
-		{"Corriva GT", "Endurance coupe. Balanced and stable at speed.", 1365, 1.00, 1.000, 1.12},
-		{"Pikelet RS", "Turbo hot hatch. Light, eager, best in tight corners.", 1240, 0.86, 1.012, 1.00},
-		{"Morrow 8", "V8 muscle. Heavy, huge shove, loves to slide.", 1560, 1.17, 0.972, 1.14},
-		{"Ostrel S", "Four-door sports saloon. Quick everywhere, easy to trust.", 1480, 1.06, 0.995, 1.04},
-		{"Zephra", "Mid-engined supercar. Low, sharp and fastest of all.", 1330, 1.08, 1.018, 1.06},
-		{"Kestrine R", "Rear-engined flat six. Rockets out of slow corners.", 1310, 0.99, 1.012, 1.03},
-		{"Sorano Z", "Straight-six coupe. Long nose, wide hips, strong mid-range.", 1430, 1.05, 0.996, 1.05}};
+		{"Corriva GT", "Endurance coupe. Balanced and stable at speed.", 1365, 1.00, 1.000, 1.12, 1.000, 1.000, 1.00, 1.00, 0, 7400},
+		{"Pikelet RS", "Turbo hot hatch. Light, eager, best in tight corners.", 1240, 0.86, 1.012, 1.00, 0.985, 1.020, 0.92, 1.05, 1, 7200},
+		{"Morrow 8", "V8 muscle. Heavy, huge shove, loves to slide.", 1560, 1.17, 0.972, 1.14, 1.010, 0.970, 1.06, 0.96, 0, 6900},
+		{"Ostrel S", "Four-door sports saloon. Quick everywhere, easy to trust.", 1480, 1.06, 0.995, 1.04, 1.000, 1.008, 1.03, 1.00, 2, 7200},
+		{"Zephra", "Mid-engined supercar. Low, sharp and fastest of all.", 1330, 1.08, 1.018, 1.06, 1.012, 1.000, 0.86, 1.01, 3, 8500},
+		{"Kestrine R", "Rear-engined flat six. Rockets out of slow corners.", 1310, 0.99, 1.012, 1.03, 0.985, 1.028, 0.93, 1.02, 4, 9000},
+		{"Sorano Z", "Straight-six coupe. Long nose, wide hips, strong mid-range.", 1430, 1.05, 0.996, 1.05, 1.004, 0.990, 1.04, 0.98, 2, 7000}};
 	return m[i < 0 || i >= kCarModels ? 0 : i];
 }
 
@@ -82,7 +86,7 @@ struct CarLook
 	static CarLook rival(int i, bool police)
 	{
 		CarLook l;
-		if (police) { l.pick[Model] = 3; l.pick[Paint] = 8; l.pick[Finish] = 1; l.pick[Livery] = 2; l.pick[LiveryPaint] = 9; l.pick[Wheels] = 4; l.pick[WheelPaint] = 1; l.pick[Wing] = 0; return l; }
+		if (police) { l.pick[Model] = 3; l.pick[Paint] = 9; l.pick[Finish] = 1; l.pick[Livery] = 2; l.pick[LiveryPaint] = 8; l.pick[Wheels] = 4; l.pick[WheelPaint] = 1; l.pick[Wing] = 0; return l; }
 		l.pick[Model] = i % kCarModels; l.pick[Paint] = (i * 5) % 12; l.pick[Finish] = i % 3; l.pick[Livery] = (i / 2) % 4; l.pick[LiveryPaint] = (i * 5 + 8) % 12;
 		l.pick[Bonnet] = i % 3 == 1; l.pick[Wheels] = (i * 3) % 5; l.pick[WheelPaint] = (i * 2) % 6; l.pick[Caliper] = i % 6; l.pick[Wing] = (i + 1) % 4; l.pick[Kit] = i % 3;
 		return l;
@@ -118,6 +122,10 @@ struct Garage
 	{
 		const CarModel& k = carModel(model);
 		v.p.inertia = v.p.inertia * (k.mass / v.p.mass);
+		v.p.inertia.z *= k.yaw;
+		v.p.finalDrive *= k.gearing;
+		v.tire[0].p.mu0 *= k.front;
+		v.tire[1].p.mu0 *= k.rear;
 		v.p.mass = k.mass;
 		v.p.cdA = k.cdA;
 		v.enginePower = k.power * (1.0 + 0.07 * level[Engine]);

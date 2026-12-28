@@ -1162,7 +1162,7 @@ public:
 					for (double z : {.55, .85, 1.18}) m.box(z > 1 ? Mat::Building : Mat::Steel, (a + b) * .5 + Z * z, f, y, f.cross(y), {(b - a).len() * .5, z > 1 ? .07 : .02, z > 1 ? .04 : .02});
 					m.box(Mat::Building, a + Z * .6, f, y, f.cross(y), {.05, .05, .58});
 				}
-				if (i % 23 == (s > 0 ? 4 : 15)) CityKit::tube(m, Mat::Steel, {at(i, s * W * .27, .006), at(i, s * W * .27, .012), at(i, s * W * .27, .012)}, {.36, .34, 0}, 18); // manhole
+				if (i % 23 == (s > 0 ? 4 : 15)) CityKit::tube(m, Mat::Interior, {at(i, s * W * .27, .006), at(i, s * W * .27, .012), at(i, s * W * .27, .012)}, {.36, .34, 0}, 18); // manhole
 				if (i % 14 == 6 && !open) m.box(Mat::Interior, P(0, B - .28, .006), Vec3(t.at(i).tx, t.at(i).ty, 0), Vec3(-t.at(i).ty, t.at(i).tx, 0), Z, {.42, .22, .006}); // drain
 			}
 		}
@@ -1434,6 +1434,7 @@ public:
 			const double a = i * bay + 2, d = -6.7;
 			box(Mat::Carbon, a, a + 3.4, d, d + .7, .04, 1.05);
 			box(Mat::BoardBlue, a, a + 3.4, d + .70, d + .72, .20, .95);
+			for (double side : {-1.0, 1.0}) CityKit::hoarding(m, WallFrame(P(a + 1.7, side > 0 ? d + .725 : d - .005, 0), R * side), 3.3, .38, .80, .004, i);
 			for (int k = 0; k < 4; ++k) box(Mat::Window, a + .15 + k * .80, a + .85 + k * .80, d + .28, d + .33, 1.35, 1.80);
 			for (double x : {a + .06, a + 3.34}) box(Mat::Steel, x - .04, x + .04, d + .05, d + .13, 1.05, 2.55);
 			box(Mat::Building, a - .25, a + 3.65, d - .35, d + 1.5, 2.55, 2.63);
@@ -1469,7 +1470,7 @@ public:
 			for (int k = -1; k <= 1; k += 2) m.box(Mat::Steel, frame(8, k * (B - 1.0), f, r) + Z * 3.4, f, r, Z, {.3, .3, 3.6});
 			const Vec3 c = frame(8, 0, f, r) + Z * 7.2;
 			m.box(Mat::Building, c, f, r, Z, {.35, B - .7, .75});
-			m.box(Mat::BoardBlue, c - f * .37 + Z * .02, f, r, Z, {.02, 6.0, .55});
+			CityKit::hoarding(m, WallFrame(c - f * .36, f * -1), 9.2, -.55, .60, .01, 0);
 		}
 		const bool city = t.info.theme == Theme::NeonCoast;
 		// Grandstands on the left, pit building on the right of the start straight.
@@ -1506,6 +1507,7 @@ public:
 				const double side = signd(t.at(i).curvature) * (B - .12);
 				const Vec3 p = frame(t.at(i).s, side, f, r);
 				m.box((i / 14) % 2 ? Mat::BoardBlue : Mat::Seat, p + Z * .5, f, r, Z, {6, .05, .42});
+				CityKit::hoarding(m, WallFrame(p + Z * .5 - r * (signd(side) * .05), r * -signd(side)), 11.9, -.40, .40, .012, i / 14);
 			}
 		m.finish();
 		return m;
@@ -1545,20 +1547,109 @@ public:
 		return z;
 	}
 
+	/** Spectators filling the grandstands that landmarks() builds. */
+	Mesh crowd() const
+	{
+		Mesh m; Rng g(77);
+		const bool city = t.info.theme == Theme::NeonCoast;
+		for (int k = city ? 2 : 0; k < (city ? 4 : 5); ++k)
+		{
+			Vec3 f; const Vec3 Z(0, 0, 1);
+			const Vec3 o = t.pointAt(std::fmod(t.length - 170 + 62.0 * k, t.length), -(t.barrier() + 7.0), &f);
+			f.z = 0; f = f.norm(); const Vec3 r = Z.cross(f);
+			for (int row = 0; row < 14; ++row)
+				for (double a = -26; a < 26; a += .62) // thinner towards the ends
+					if (g.next01() < .62 - .012 * std::fabs(a)) spectator(m, o - r * (row * .95 + .1) + Z * (1.18 + row * .52) + f * (a + g.range(-.08, .08)), f, r, g);
+		}
+		m.finish();
+		return m;
+	}
+
+	/** Someone in the stands, sitting or up on their feet, facing `r`. */
+	static void spectator(Mesh& m, const Vec3& at, const Vec3& f, const Vec3& r, Rng& g)
+	{
+		static const Mat shirt[9] = {Mat::KerbRed, Mat::PastelCream, Mat::PastelMint, Mat::PastelPink, Mat::BoardBlue, Mat::Building, Mat::Carbon, Mat::Rubber, Mat::WhiteLine};
+		static const Mat skin[3] = {Mat::Sand, Mat::Bark, Mat::Wood};
+		const Vec3 Z(0, 0, 1); const bool up = g.next01() < .18;
+		const double z0 = up ? .35 : 0, h = g.range(.50, .60), w = g.range(.19, .24), lean = g.range(-.04, .10);
+		const Mat top = shirt[int(g.next01() * 9) % 9];
+		const Vec3 b = at + Z * z0, s = b + Z * h + r * lean; // shoulders
+		if (up) m.box(Mat::Rubber, at + Z * .1, f, r, Z, {.15, .10, .28});
+		auto ring = [&](const Vec3& c, double x, double y, Vec3 (&o)[4]) { o[0] = c - f * x - r * y; o[1] = c + f * x - r * y; o[2] = c + f * x + r * y; o[3] = c - f * x + r * y; };
+		auto skirt = [&](Mat k, const Vec3 (&lo)[4], const Vec3 (&hi)[4]) {
+			for (int i = 0; i < 4; ++i) { const int n = (i + 1) & 3; if (f.cross(r).z > 0) m.quad(k, lo[i], lo[n], hi[n], hi[i]); else m.quad(k, lo[n], lo[i], hi[i], hi[n]); }
+		};
+		Vec3 a0[4], a1[4], n0[4]; ring(b, w * .82, .13, a0); ring(s, w, .11, a1); ring(s + Z * .07, .06, .06, n0);
+		skirt(top, a0, a1); skirt(top, a1, n0);
+		const Vec3 c = s + Z * .19 + r * .02; Vec3 h0[4], h1[4], h2[4]; ring(c - Z * .13, .05, .05, h0); ring(c, .085, .10, h1); ring(c + Z * .11, .06, .07, h2);
+		const Mat tone = skin[int(g.next01() * 3) % 3], hair = g.next01() < .3 ? shirt[int(g.next01() * 6)] : Mat::Interior;
+		skirt(tone, h0, h1); skirt(hair, h1, h2);
+		if (f.cross(r).z > 0) m.quad(hair, h2[0], h2[1], h2[2], h2[3]); else m.quad(hair, h2[3], h2[2], h2[1], h2[0]);
+		if (up && g.next01() < .6) for (int k = -1; k <= 1; k += 2) m.box(tone, s + f * (k * (w + .03)) + Z * .22, f, r, Z, {.035, .035, .26}); // arms up
+	}
+
+	/** Sand with bare rock on steep faces, cut along the line where one gives way to the other. */
+	Mesh desertGround(double x0, double y0, int nx, int ny, double cell) const
+	{
+		Mesh m;
+		struct Node { Vec3 p, n; double rock; };
+		std::vector<Node> g(size_t(nx + 1) * size_t(ny + 1));
+		const size_t w = size_t(ny + 1);
+		for (int i = 0; i <= nx; ++i) for (int j = 0; j <= ny; ++j)
+		{
+			const double x = x0 + i * cell, y = y0 + j * cell, e = 7.0;
+			// The steeper side counts, so ridges and gullies between two faces stay rock.
+			const double h = t.hills(x, y);
+			const double gx = .86 * std::max(std::fabs(t.hills(x + e, y) - h), std::fabs(h - t.hills(x - e, y))), gy = .86 * std::max(std::fabs(t.hills(x, y + e) - h), std::fabs(h - t.hills(x, y - e)));
+			const double ragged = 1.1 * (std::sin(x * .21 + 2.0 * std::sin(y * .13)) + std::sin(y * .27 + 1.7 * std::sin(x * .17)));
+			double rock = std::sqrt(gx * gx + gy * gy) - 4.0 + .55 * ragged;
+			if (rock > 0) rock = std::min(rock, std::fabs(t.sample(x, y).lateral) - t.barrier() - 12);
+			g[size_t(i) * w + size_t(j)] = {Vec3(x, y, terrainHeight(x, y)), Vec3(), std::fabs(rock) < 1e-6 ? 1e-6 : rock};
+		}
+		auto each = [&](const std::function<void(Node&, Node&, Node&)>& f) {
+			for (size_t i = 0; i < size_t(nx); ++i) for (size_t j = 0; j < size_t(ny); ++j)
+			{
+				Node *a = &g[i * w + j], *b = a + w, *c = a + 1, *d = b + 1;
+				f(*a, *b, *c); f(*c, *b, *d);
+			}
+		};
+		each([](Node& a, Node& b, Node& c) { const Vec3 n = (b.p - a.p).cross(c.p - a.p); a.n += n; b.n += n; c.n += n; });
+		for (Node& k : g) k.n = k.n.norm();
+		std::vector<int> id[2]; id[0].assign(g.size(), -1); id[1].assign(g.size(), -1);
+		auto add = [&](Mat k, const Vec3& p, const Vec3& n) {
+			MeshPart& q = m[k]; const int i = q.add(p, p.x, p.y);
+			q.n.resize(q.v.size()); q.n[size_t(i)] = n; return i;
+		};
+		each([&](Node& a, Node& b, Node& c) {
+			const Node* v[3] = {&a, &b, &c};
+			for (int side = 0; side < 2; ++side) // keep the sand part, then the rock part
+			{
+				const Mat k = side ? Mat::Rock : Mat::Sand; int poly[4], n = 0;
+				for (int e = 0; e < 3; ++e)
+				{
+					const Node &p = *v[e], &q = *v[(e + 1) % 3];
+					if ((p.rock > 0) == (side == 1)) { int& s = id[side][size_t(&p - g.data())]; if (s < 0) s = add(k, p.p, p.n); poly[n++] = s; }
+					if ((p.rock > 0) != (q.rock > 0))
+					{
+						const Node &lo = &p < &q ? p : q, &hi = &p < &q ? q : p; // same order from both triangles, so no cracks
+						const double u = lo.rock / (lo.rock - hi.rock);
+						poly[n++] = add(k, lo.p + (hi.p - lo.p) * u, (lo.n + (hi.n - lo.n) * u).norm());
+					}
+				}
+				for (int e = 2; e < n; ++e) m[k].tri(poly[0], poly[e - 1], poly[e]);
+			}
+		});
+		return m;
+	}
+
 	/** Terrain tile; bounds() gives the area to cover. */
 	Mesh terrain(double x0, double y0, int nx, int ny, double cell) const
 	{
+		if (t.info.theme == Theme::Desert) return desertGround(x0, y0, nx, ny, cell);
 		Mesh m;
 		m.grid(nx + 1, ny + 1, [&](double i, double j) { const double x = x0 + i * cell, y = y0 + j * cell; return Vec3(x, y, terrainHeight(x, y)); }, [&](const Vec3& c) {
-			if (t.info.theme == Theme::NeonCoast) return c.y < -30 ? Mat::Sand : Mat::Sidewalk;
-			if (t.info.theme == Theme::Desert)
-			{
-				const double e = 3.0; // steep faces are bare rock
-				const double gx = t.hills(c.x + e, c.y) - t.hills(c.x - e, c.y), gy = t.hills(c.x, c.y + e) - t.hills(c.x, c.y - e);
-				return gx * gx + gy * gy > 16.0 && std::fabs(t.sample(c.x, c.y).lateral) > t.barrier() + 12 ? Mat::Rock : Mat::Sand;
-			}
-			return Mat::Grass;
-		}, false, t.info.theme == Theme::Desert ? 1 : 0); // finer where rock meets sand
+			return t.info.theme != Theme::NeonCoast ? Mat::Grass : c.y < -30 ? Mat::Sand : Mat::Sidewalk;
+		});
 		return m;
 	}
 	void bounds(double margin, double& x0, double& y0, double& x1, double& y1) const
@@ -1650,7 +1741,7 @@ public:
 	struct Plant { Placement at; int kind; };
 
 	/** One plant, 1 unit = 1 m at scale 1. Leaves are textured cards lit as one rounded crown. */
-	static Mesh plant(int kind, bool far = false)
+	static Mesh plant(int kind, bool distant = false)
 	{
 		Mesh m; Rng g(uint32_t(kind * 131 + 17));
 		const Vec3 Z(0, 0, 1);
@@ -1676,18 +1767,18 @@ public:
 		{
 			const double h = 13 + 2.0 * (kind - 3), r = 2.5 + .45 * (kind - 3);
 			limb(Vec3(), Z * (h * .97), .20, .03);
-			const int levels = far ? 9 : 19;
+			const int levels = distant ? 9 : 19;
 			for (int l = 0; l < levels; ++l)
 			{
 				const double u = (l + .3) / levels, z = h * (.10 + .88 * u), len = r * std::pow(1 - u, .75) + .35;
-				const int n = far ? 5 : 8;
+				const int n = distant ? 5 : 8;
 				for (int k = 0; k < n; ++k)
 				{
 					const double a = 2 * kPi * (k + .5 * (l & 1)) / n + g.range(-.25, .25), L = len * g.range(.78, 1.15);
 					const Vec3 d(std::cos(a), std::sin(a), 0), side(-d.y, d.x, 0);
 					const Vec3 out = (d + Z * g.range(-.42, -.12) + Z * (.35 * u)).norm();
 					const Vec3 tilt = (side + Z * g.range(-.5, .5)).norm();
-					card(Mat::Needle, Z * z, tilt * (L * (far ? .55 : .42)), out * L, Z * (z - 1.2), .45 * (1 - u));
+					card(Mat::Needle, Z * z, tilt * (L * (distant ? .55 : .42)), out * L, Z * (z - 1.2), .45 * (1 - u));
 				}
 			}
 			card(Mat::Needle, Z * (h * .90), Vec3(.35, 0, 0), Z * (h * .12), Z * (h * .8), 0);
@@ -1706,13 +1797,13 @@ public:
 				const Vec3 c(std::cos(a) * o, std::sin(a) * o, b == lobes - 1 ? h * .82 : crown.z + h * g.range(-.16, .13));
 				if (!shrub) limb(fork, c, .15, .04);
 				const double rr = R * g.range(.42, .58);
-				const int cards = far ? 9 : shrub ? 24 : 40;
+				const int cards = distant ? 9 : shrub ? 24 : 40;
 				for (int k = 0; k < cards; ++k)
 				{
 					// Even spread over a flattened ball, leaning outward.
 					const double cz = 1 - 2 * (k + .5) / cards, q = k * 2.39996 + b, sr = std::sqrt(1 - cz * cz);
 					const Vec3 d(sr * std::cos(q), sr * std::sin(q), cz);
-					const double depth = g.range(.62, 1.05), size = (shrub ? .42 : .86) * g.range(.8, 1.25) * (far ? 2.0 : 1);
+					const double depth = g.range(.62, 1.05), size = (shrub ? .42 : .86) * g.range(.8, 1.25) * (distant ? 2.0 : 1);
 					const Vec3 at0 = c + Vec3(d.x * rr, d.y * rr, d.z * rr * .8) * depth;
 					const Vec3 up = (d * .7 + Vec3(g.range(-1, 1), g.range(-1, 1), g.range(-.2, 1))).norm();
 					const Vec3 rt = up.cross(Vec3(g.range(-1, 1), g.range(-1, 1), g.range(-1, 1)).norm()).norm();
@@ -1931,8 +2022,8 @@ public:
 				Vec3 f; Vec3 p = t.pointAt(mid, s * (B + kPavement), &f); f.z = 0; f = f.norm();
 				const Vec3 out = Z.cross(f) * double(-s);
 				const Lot l{p - out * (deep * .5 + .03), f, w * .5, deep * .5};
-				double near = 1e9; for (double c : cross) near = std::min(near, std::fabs(c - mid));
-				if (l.c.y < 6 || near < w * .5 + 5.2 || !fits(l, B + kPavement - .5)) { d += 2; continue; }
+				double nearest = 1e9; for (double c : cross) nearest = std::min(nearest, std::fabs(c - mid));
+				if (l.c.y < 6 || nearest < w * .5 + 5.2 || !fits(l, B + kPavement - .5)) { d += 2; continue; }
 				lots.push_back(l);
 				const double pick = g.next01();
 				CityKit::house(m, WallFrame(p + Z * .16, out), w, deep, 2 + int(g.next01() * 5), pick < .36 ? 0 : pick < .56 ? 1 : pick < .82 ? 2 : 3, g);
@@ -1978,8 +2069,8 @@ public:
 			{
 				Vec3 f; const Vec3 o = t.pointAt(d, s * (B + 1.35), &f) + Z * .155; f.z = 0; f = f.norm();
 				const TrackPoint q = t.sample(o.x, o.y); const Vec3 r = Z.cross(f) * double(s);
-				double near = 1e9; for (double c : cross) near = std::min(near, std::fabs(c - d));
-				if (near < 12 || std::fabs(q.lateral) < B + 1.2) continue;
+				double nearest = 1e9; for (double c : cross) nearest = std::min(nearest, std::fabs(c - d));
+				if (nearest < 12 || std::fabs(q.lateral) < B + 1.2) continue;
 				const double k = g.next01();
 				if (seaside(q.index, s))
 				{
