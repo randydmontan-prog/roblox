@@ -124,12 +124,12 @@ public:
 	{
 		Track t;
 		t.info.name = "PALMERA BAY";
-		t.info.blurb = "Neon beach-city street circuit at dusk";
+		t.info.blurb = "Beach-city avenues in the last hour of sun";
 		t.info.theme = Theme::NeonCoast;
-		t.info.sunPitch = -3.5; t.info.sunYaw = 62; t.info.sunLux = 3.2;
-		t.info.sunColor[0] = 1.0; t.info.sunColor[1] = 0.42; t.info.sunColor[2] = 0.30;
+		t.info.sunPitch = -11; t.info.sunYaw = 158; t.info.sunLux = 5.0; // low, ahead on the seafront straight
+		t.info.sunColor[0] = 1.0; t.info.sunColor[1] = 0.68; t.info.sunColor[2] = 0.42;
 		t.info.fogDensity = 0.009;
-		t.info.fogColor[0] = 0.62; t.info.fogColor[1] = 0.22; t.info.fogColor[2] = 0.50;
+		t.info.fogColor[0] = 0.86; t.info.fogColor[1] = 0.62; t.info.fogColor[2] = 0.46;
 		t.info.night = true;
 		t.verge = 3.6;
 		t.build(rounded({{0, 0, 3, 0}, {520, 0, 3, 34}, {520, 180, 4, 30}, {705, 180, 7, 32}, {705, 425, 9, 42}, {430, 425, 5, 28},

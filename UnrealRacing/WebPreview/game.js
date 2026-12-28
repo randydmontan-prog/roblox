@@ -3,12 +3,15 @@ import {EffectComposer} from 'three/addons/postprocessing/EffectComposer.js';
 import {RenderPass} from 'three/addons/postprocessing/RenderPass.js';
 import {GTAOPass} from 'three/addons/postprocessing/GTAOPass.js';
 import {UnrealBloomPass} from 'three/addons/postprocessing/UnrealBloomPass.js';
+import {ShaderPass} from 'three/addons/postprocessing/ShaderPass.js';
 import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
 
 const $ = id => document.getElementById(id);
 
 // Newest first. Updated as the Unreal project progresses.
 const LOG = [
+  ['Done', 'Palmera Bay rebuilt: original street buildings, shops, trees, pavements and evening light'],
+  ['Done', 'New original car body, wheels and pit complex'],
   ['Done', 'Scanned rock, boulders and bare earth from Poly Haven (CC0)'],
   ['Now', 'First build in Unreal on a real PC'],
   ['Done', 'Visual pass: real tree shapes, guardrails, power lines, farms, rocks, horizon, worn roads, car cabin'],
@@ -26,17 +29,18 @@ $('log').replaceChildren(...LOG.map(([s, t]) => { const li = document.createElem
 
 const MAPS = [
   {name: 'Apex Ridge', note: 'Flowing countryside circuit in clear daylight', top: '#3f7fc4', low: '#cfe0ec', sun: [-.5, .62, -.45], sunC: '#fff2dc', sunI: 3.4, hemi: ['#bcd8f5', '#34362c', 1.2], fog: ['#c5d6e2', 350, 2600], exp: .85},
-  {name: 'Palmera Bay', note: 'Neon beach-city street circuit at dusk', top: '#1b1240', low: '#ff7d62', sun: [-.75, .16, -.62], sunC: '#ff8d6a', sunI: 1.5, hemi: ['#a88ad8', '#3a2c3a', 1.7], fog: ['#a14a6a', 150, 1700], exp: 1.1, night: true},
+  {name: 'Palmera Bay', note: 'Beach-city avenues in the last hour of sun', top: '#6c7fae', low: '#f2c49a', sky: 'Dusk', skyTurn: 0, sun: [.91, .21, -.37], sunC: '#ffb878', sunI: 4.2, hemi: ['#b9b4cc', '#6a5445', .55], env: 1.15, fog: ['#d9b192', 30, 1050], exp: .92, night: true},
   {name: 'Red Mesa', note: 'High-speed desert canyon at golden hour', top: '#4a78b0', low: '#ffd0a0', sun: [.8, .33, .5], sunC: '#ffca8c', sunI: 3.6, hemi: ['#c9cfe6', '#5e4738', 1.0], fog: ['#e6b892', 300, 3000], exp: .85},
 ];
 const MODES = [['Street race', 'Start last, finish first'], ['Police pursuit', 'Lose the police before they box you in'], ['Drift attack', 'Two minutes to bank drift points'], ['Time trial', 'You against the clock']];
 
 // Same order as apex::Mat in ApexMesh.h: colour, roughness, metalness, emissive.
 const M = [['#c01818', .28, .35], ['#f2f2f2', .3, .1], ['#111214', .5, .2], ['#0a0d10', .06, .1], ['#ffffff', .1, 0, '#fff3d0'], ['#7a0505', .3, 0, '#ff1a1a'], ['#b8bcc2', .28, .9], ['#151515', .9, 0], ['#777777', .35, .9], ['#e0b000', .4, .1],
-  ['#4a4947', .93, 0], ['#e4e4e4', .7, 0], ['#b81414', .6, 0], ['#474f3a', 1, 0], ['#b8aa90', 1, 0], ['#a5a5a2', .9, 0], ['#a3a7aa', .5, .4], ['#33552a', 1, 0], ['#54402d', 1, 0], ['#2456a6', .7, 0], ['#dcdedf', .7, 0], ['#17222e', .1, .5], ['#1450b4', .5, 0], ['#f0c020', .5, 0], ['#1a1a1a', .95, 0],
-  ['#8d8583', .95, 0], ['#cdb89a', 1, 0], ['#8d7468', 1, 0], ['#0f3a56', .08, .2], ['#f0a3b0', .8, 0], ['#9fdccb', .8, 0], ['#f3e3c0', .8, 0], ['#401028', .4, 0, '#ff2f92'], ['#08333a', .4, 0, '#22e0ff'], ['#443010', .4, 0, '#ffc070'], ['#4a3a22', .4, 0, '#ffb860'], ['#476b3a', .95, 0],
-  ['#303134', .95, 0], ['#121315', .7, 0], ['#6b5a45', 1, 0], ['#75685a', .9, 0], ['#0d0e10', .85, 0], ['#ffffff', .75, 0], ['#ffffff', .8, 0], ['#5f7462', 1, 0]];
-const GLOW = {4: 1.6, 5: 1.4, 32: 2.4, 33: 2.2, 34: 3, 35: .7};
+  ['#4a4947', .93, 0], ['#e4e4e4', .7, 0], ['#b81414', .6, 0], ['#474f3a', 1, 0], ['#b8aa90', 1, 0], ['#a5a5a2', .9, 0], ['#a3a7aa', .5, .4], ['#33552a', 1, 0], ['#5f5245', 1, 0], ['#2456a6', .7, 0], ['#dcdedf', .7, 0], ['#17222e', .1, .5], ['#1450b4', .5, 0], ['#f0c020', .5, 0], ['#1a1a1a', .95, 0],
+  ['#8d8583', .95, 0], ['#cdb89a', 1, 0], ['#8d7468', 1, 0], ['#0f3a56', .08, .2], ['#d3a591', .8, 0], ['#a8bdb0', .8, 0], ['#e2d4b6', .8, 0], ['#401028', .4, 0, '#ff2f92'], ['#08333a', .4, 0, '#22e0ff'], ['#443010', .4, 0, '#ffc070'], ['#4a3a22', .4, 0, '#ffb860'], ['#476b3a', .95, 0],
+  ['#303134', .95, 0], ['#121315', .97, 0], ['#6b5a45', 1, 0], ['#75685a', .9, 0], ['#0d0e10', .85, 0], ['#ffffff', .75, 0], ['#ffffff', .8, 0], ['#5f7462', 1, 0],
+  ['#94857d', .9, 0], ['#b5a890', .8, 0], ['#8f8a81', .8, 0], ['#2a2a2a', .92, 0, '#ffffff'], ['#d09a2a', .6, 0], ['#70402f', .85, 0]];
+const GLOW = {4: 1.6, 5: 1.4, 32: 2.4, 33: 2.2, 34: 3, 35: .7, 48: 1.15};
 const PAINT = ['#e0341f', '#1758c4', '#f0b90a', '#0f8a56', '#e8701a', '#3a3f49', '#7d2bb0', '#dfe3e6'];
 
 const coarse = matchMedia('(pointer:coarse)').matches;
@@ -123,11 +127,19 @@ float hue=n3(vP*.37),lit=n3(vP*1.9+3.);diffuseColor.rgb*=mix(vec3(1.04,1.,.66),v
   };
   mat.customProgramCacheKey = () => 'leaf' + file; return mat;
 }
+// Signs and lit rooms share one picture; shade dims individual windows.
+function atlas(mat) {
+  const t = tl.load('tex/T_City.jpg'); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 8; mat.map = mat.emissiveMap = t; mat.envMapIntensity = .35;
+  mat.onBeforeCompile = s => {
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float shade;varying float vS;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvS=shade;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vS;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance*=1.-vS;');
+  };
+}
 const mats = M.map((m, i) => {
   const o = new T.MeshStandardMaterial({color: m[0], roughness: m[1], metalness: m[2]});
   if (m[3]) { o.emissive.set(m[3]); o.emissiveIntensity = GLOW[i]; }
-  const S = {10: ['Asphalt', 1.6, .8, 0.0200], 13: ['Grass', 4, .9, 0.0482], 14: ['Sand', 3, .8, 0.2324], 37: ['Asphalt', 1.1, .7, 0.0200], 40: ['Concrete', 1.3, .35, 0.2248], 15: ['Concrete', 4, .6, 0.2248], 25: ['Concrete', 4, .6, 0.2248], 26: ['Sand', 5, .8, 0.2324], 27: ['Rock', 9, 1.0, 0.1038], 29: ['Concrete', 9, .3, 0.2248], 30: ['Concrete', 9, .3, 0.2248], 31: ['Concrete', 9, .3, 0.2248]}[i];
-  if (S) surface(o, ...S); else if ([1, 2, 6, 7, 8, 9].includes(i)) grime(o); else if (i === 11 || i === 12) worn(o);
+  const S = {10: ['Asphalt', 1.6, .8, 0.0200], 13: ['Grass', 4, .9, 0.0482], 14: ['Sand', 3, .8, 0.2324], 37: ['Asphalt', 1.1, .7, 0.0200], 40: ['Concrete', 1.3, .35, 0.2248], 15: ['Concrete', 4, .6, 0.2248], 25: ['Concrete', 4, .6, 0.2248], 26: ['Sand', 5, .8, 0.2324], 27: ['Rock', 9, 1.0, 0.1038], 29: ['Concrete', 9, .3, 0.2248], 30: ['Concrete', 9, .3, 0.2248], 31: ['Concrete', 9, .3, 0.2248], 18: ['Bark', 1.1, 1.1, .0890], 45: ['Brick', 2.2, .9, .0817], 46: ['Stone', 2.6, .8, .2467], 47: ['Paving', 3.6, .7, .2033]}[i];
+  if (S) surface(o, ...S); else if ([1, 2, 6, 7, 8, 9].includes(i)) grime(o); else if (i === 11 || i === 12 || i > 48) worn(o); if (i === 48) atlas(o);
   if (i === 42) leafy(o, 'Leaf'); if (i === 43) leafy(o, 'Needle');
   if (i === 3) Object.assign(o, {transparent: true, opacity: .42, depthWrite: false});
   return o;
@@ -144,7 +156,7 @@ function readMesh(which) {
     p = C._indices(c, m) >> 2; const ix = C.HEAP32.slice(p, p + ic);
     const g = new T.BufferGeometry();
     g.setAttribute('position', new T.InterleavedBufferAttribute(v, 3, 0)); g.setAttribute('normal', new T.InterleavedBufferAttribute(v, 3, 3));
-    if (m === 42 || m === 43) { p = C._uvs(c, m) >> 2; const uv = C.HEAPF32.slice(p, p + vc * 2); for (let i = 1; i < uv.length; i += 2) uv[i] = 1 - uv[i]; g.setAttribute('uv', new T.BufferAttribute(uv, 2)); }
+    if (m === 42 || m === 43 || m === 48) { p = C._uvs(c, m) >> 2; const uv = C.HEAPF32.slice(p, p + vc * 2); for (let i = 1; i < uv.length; i += 2) uv[i] = 1 - uv[i]; g.setAttribute('uv', new T.BufferAttribute(uv, 2)); }
     g.setAttribute('shade', new T.BufferAttribute(sh, 1));
     g.setIndex(new T.BufferAttribute(new Uint32Array(ix.buffer), 1));
     out.push([g, m]);
@@ -152,7 +164,28 @@ function readMesh(which) {
   return out;
 }
 
+// Photographed dusk (Poly Haven, CC0), stored as pow(light / 16, .4), turned so its sun meets ours, fading into the haze.
+function photoSky(L) {
+  const t = tl.load('tex/T_' + L.sky + '.jpg', () => { if (level === L && scene) lightFromSky(L); }); t.wrapS = T.RepeatWrapping; t.minFilter = T.LinearFilter; t.generateMipmaps = false;
+  return new T.Mesh(new T.SphereGeometry(4500, 48, 32), new T.ShaderMaterial({side: T.BackSide, depthWrite: false, fog: false, uniforms: {t: {value: t}, f: {value: new T.Color(L.fog[0])}, s: {value: new T.Vector3(...L.sun).normalize()}, c: {value: new T.Color(L.sunC)}},
+    vertexShader: 'varying vec3 d;void main(){d=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+    fragmentShader: `varying vec3 d;uniform sampler2D t;uniform vec3 f,s,c;
+void main(){vec3 v=normalize(d);float az=(atan(v.z,v.x)-atan(s.z,s.x))/6.2831853+.6056;float q=max(dot(v,s),0.);
+vec3 k=pow(texture2D(t,vec2(az,.5+asin(clamp(max(v.y,.004),0.,1.))/3.14159265)).rgb,vec3(2.5))*16.;k=min(k,vec3(5.))*vec3(1.05,.98,.88);
+k=mix(k,f*(1.+.9*pow(q,5.)),exp(-max(v.y,0.)*9.)*.85);k+=c*(pow(q,1600.)*14.+pow(q,40.)*.5);gl_FragColor=vec4(k,1.);
+#include <colorspace_fragment>
+}`}));
+}
+function lightFromSky(L) {
+  const pm = new T.PMREMGenerator(renderer), es = new T.Scene(); es.add(L.sky ? skies[L.sky] : skyDome(L));
+  es.add(new T.Mesh(new T.CircleGeometry(4000, 24).rotateX(-Math.PI / 2).translate(0, -200, 0), new T.MeshBasicMaterial({color: L.hemi[1]})));
+  scene.environment = pm.fromScene(es, 0, .1, 9000).texture; scene.environmentIntensity = L.env || .55; pm.dispose();
+  if (L.sky) scene.add(skies[L.sky]);
+}
+const skies = {}, LENS = {uniforms: {tDiffuse: {value: null}}, vertexShader: 'varying vec2 u;void main(){u=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+  fragmentShader: 'varying vec2 u;uniform sampler2D tDiffuse;void main(){vec3 c=texture2D(tDiffuse,u).rgb;vec2 p=u-.5;float l=dot(c,vec3(.3,.59,.11));c=mix(vec3(l),c,1.06);c=mix(c*vec3(.97,.98,1.05),c*vec3(1.03,1.,.95),smoothstep(.1,.7,l));c*=1.-.62*dot(p,p)*1.25;gl_FragColor=vec4(c,1.);}'};
 function skyDome(L) {
+  if (L.sky) return skies[L.sky] ??= photoSky(L);
   const g = new T.SphereGeometry(4500, 32, 20), m = new T.ShaderMaterial({side: T.BackSide, depthWrite: false, fog: false, uniforms: {a: {value: new T.Color(L.top)}, b: {value: new T.Color(L.low)}, s: {value: new T.Vector3(...L.sun).normalize()}, c: {value: new T.Color(L.sunC)}},
     vertexShader: 'varying vec3 d;void main(){d=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
     fragmentShader: `varying vec3 d;uniform vec3 a,b,s,c;
@@ -188,18 +221,16 @@ function loadLevel(map, wet) {
   scene = new T.Scene(); level = L;
   scene.fog = new T.Fog(L.fog[0], L.fog[1] * (wet ? .5 : 1), L.fog[2] * (wet ? .6 : 1));
   const dome = skyDome(L); scene.add(dome); scene.userData.dome = dome;
-  const pm = new T.PMREMGenerator(renderer), es = new T.Scene(); es.add(skyDome(L));
-  const ground = new T.Mesh(new T.CircleGeometry(4000, 24).rotateX(-Math.PI / 2).translate(0, -200, 0), new T.MeshBasicMaterial({color: L.hemi[1]})); es.add(ground);
-  scene.environment = pm.fromScene(es, 0, .1, 9000).texture; scene.environmentIntensity = .55; pm.dispose();
+  lightFromSky(L);
   scene.add(new T.HemisphereLight(...L.hemi));
   sun = new T.DirectionalLight(L.sunC, L.sunI * (wet ? .35 : 1)); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.normalBias = .06;
   Object.assign(sun.shadow.camera, {left: -55, right: 55, top: 55, bottom: -55, near: 1, far: 500}); scene.add(sun, sun.target);
   renderer.toneMappingExposure = L.exp;
-  WET.value = wet ? 1 : 0; GREY.value = map === 2 ? 0 : 1;
+  WET.value = wet ? 1 : 0; GREY.value = map === 2 ? 0 : 1; mats[42].color.set(L.sky ? '#a89a7c' : '#ffffff'); mats[10].color.set(L.sky ? '#5a5349' : M[10][0]); mats[11].color.set(L.sky ? '#b9b2a4' : M[11][0]); mats[15].color.set(L.sky ? '#8c877e' : M[15][0]); mats[25].color.set(L.sky ? '#7d766c' : M[25][0]);
   for (const [g, m] of readMesh(3)) { const o = new T.Mesh(g, mats[m]); o.receiveShadow = true; o.castShadow = ![10, 11, 13, 25, 26, 28].includes(m); o.userData.own = true; o.matrixAutoUpdate = false; scene.add(o); }
   if (L.night) { // pools of light under the street lamps
     let p = C._lamps(0) >> 2; const n = C.HEAPF32[p], a = C.HEAPF32.slice(p + 1, p + 1 + n * 3);
-    const im = new T.InstancedMesh(new T.PlaneGeometry(24, 24).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({map: smokeTex, color: '#ffb066', transparent: true, opacity: .13, blending: T.AdditiveBlending, depthWrite: false, fog: false}), n), m4 = new T.Matrix4();
+    const im = new T.InstancedMesh(new T.PlaneGeometry(24, 24).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({map: smokeTex, color: '#ffb066', transparent: true, opacity: L.sky ? .05 : .13, blending: T.AdditiveBlending, depthWrite: false, fog: false}), n), m4 = new T.Matrix4();
     for (let i = 0; i < n; i++) im.setMatrixAt(i, m4.makeTranslation(a[i * 3], a[i * 3 + 1] - 7.9, a[i * 3 + 2]));
     im.frustumCulled = false; scene.add(im);
   }
@@ -234,7 +265,7 @@ function loadLevel(map, wet) {
     // The shading pass ignores transparency, so leaf cards would darken the sky as solid squares.
     const hide = ao.overrideVisibility.bind(ao);
     ao.overrideVisibility = () => { hide(); scene.traverse(o => { if (o.material === mats[42] || o.material === mats[43]) o.visible = false; }); };
-    composer.addPass(ao); composer.addPass(new UnrealBloomPass(new T.Vector2(innerWidth / 2, innerHeight / 2), L.night ? .26 : .08, .4, .95)); composer.addPass(new OutputPass()); }
+    composer.addPass(ao); composer.addPass(new UnrealBloomPass(new T.Vector2(innerWidth / 2, innerHeight / 2), L.night ? .20 : .08, .5, .95)); composer.addPass(new OutputPass()); if (L.sky) composer.addPass(new ShaderPass(LENS)); }
   size(); drawTrack();
 }
 

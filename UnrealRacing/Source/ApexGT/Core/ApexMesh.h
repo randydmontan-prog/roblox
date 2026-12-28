@@ -18,6 +18,7 @@ enum class Mat : uint8_t
 	Seat, Building, Window, BoardBlue, BoardYellow, TyreWall,
 	Sidewalk, Sand, Rock, Water, PastelPink, PastelMint, PastelCream, NeonPink, NeonCyan, LampGlow, LitWindow, Cactus,
 	Patch, Tar, Dirt, Wood, Interior, Leaf, Needle, Hill,
+	Brick, Stone, Paving, Atlas, YellowLine, BikeLane,
 	Count
 };
 constexpr int kMatCount = int(Mat::Count);
@@ -668,6 +669,10 @@ public:
 	}
 };
 
+} // namespace apex
+#include "ApexCity.h"
+namespace apex
+{
 // ---------------------------------------------------------------------------------------
 // Circuit
 // ---------------------------------------------------------------------------------------
@@ -698,7 +703,7 @@ public:
 	bool nearStart(double s, double before = 250, double after = 180) const { return s > t.length - before || s < after; }
 	bool tyreWall(int i, int s) const { const double k = t.at(i).curvature; return std::fabs(k) > 0.007 && s * k < 0; }
 	/** Steel guardrail replaces the concrete wall on open country roads. */
-	bool guardrail(int i, int s) const { return openCountry() && !nearStart(t.at(i).s) && !tyreWall(i, s) && !tyreWall(i + 1, s); }
+	bool guardrail(int i, int s) const { return (!openCountry() || !nearStart(t.at(i).s)) && !tyreWall(i, s) && !tyreWall(i + 1, s); }
 	/** Smooth 0..1 noise along and across the ground, for dirt and wear. */
 	static double patchy(double x, double y)
 	{
@@ -744,10 +749,10 @@ public:
 			// Kerbs in alternating 2 m blocks; plain verge elsewhere.
 			for (int i = from; i < to; ++i)
 			{
-				const bool kerb = t.hasKerb(i);
+				const bool kerb = t.hasKerb(i) && openCountry();
 				const bool gravel = t.isGravel(i, s);
-				const Mat vm = gravel ? Mat::Gravel : verge();
-				const Mat km = kerb ? ((i & 1) ? Mat::KerbRed : Mat::WhiteLine) : verge();
+				const Mat vm = gravel ? Mat::Gravel : openCountry() ? verge() : Mat::Asphalt; // city streets are paved kerb to kerb
+				const Mat km = kerb ? ((i & 1) ? Mat::KerbRed : Mat::WhiteLine) : openCountry() ? verge() : Mat::Asphalt;
 				const double h = kerb ? 0.035 : 0.0;
 				const double a = W, b = W + 0.5, c = W + t.kerbWidth;
 				Vec3 p[2][4];
@@ -777,6 +782,7 @@ public:
 				else { m.quad(Mat::Concrete, a0, a1, A1, A0); m.quad(Mat::Concrete, b1, b0, B0, B1); m.quad(Mat::Concrete, A0, A1, B1, B0); std::swap(m[Mat::Concrete].idx[m[Mat::Concrete].idx.size() - 5], m[Mat::Concrete].idx[m[Mat::Concrete].idx.size() - 4]); std::swap(m[Mat::Concrete].idx[m[Mat::Concrete].idx.size() - 2], m[Mat::Concrete].idx[m[Mat::Concrete].idx.size() - 1]); }
 			}
 		}
+		for (size_t i = road.shade.size(); i < road.v.size(); ++i) road.shade.push_back(.30 * patchy(road.v[i].x, road.v[i].y)); // gutters
 		// Bare earth where grass meets tarmac and rail; grime on kerbs. Materials blend by this.
 		for (Mat k : {Mat::Grass, Mat::Sand, Mat::Sidewalk, Mat::Gravel, Mat::KerbRed, Mat::WhiteLine})
 		{
@@ -812,7 +818,7 @@ public:
 	{
 		Rng g(uint32_t(from * 7919 + 13));
 		const double W = t.halfWidth, s0 = t.at(from).s, len = (to - from) * t.step;
-		for (int k = 0; k < int(len / 26); ++k)
+		for (int k = 0; k < int(len / (openCountry() ? 26 : 9)); ++k)
 		{
 			const double s = s0 + g.range(0, len), a = g.range(0, 6), w = g.range(.011, .022);
 			if (g.next01() < .55) // across, wandering
@@ -841,6 +847,75 @@ public:
 		}
 	}
 
+	static constexpr double kPavement = 7.0; // kerb to building line
+	/** Side streets meet the circuit on its straight parts. */
+	std::vector<double> crossings() const
+	{
+		std::vector<double> out;
+		if (openCountry()) return out;
+		for (double s = 70, last = -1e9; s < t.length - 60; s += 2)
+		{
+			double bend = 0;
+			for (double d = -16; d <= 16; d += 4) { Vec3 a, b; t.pointAt(s, 0, &a); t.pointAt(s + d, 0, &b); bend = std::max(bend, 1 - a.dot(b)); }
+			if (bend < .002 && s - last > 88) { out.push_back(s); last = s; }
+		}
+		return out;
+	}
+	double toCrossing(double s) const { double d = 1e9; for (double c : crossings()) d = std::min(d, std::fabs(c - s)); return d; }
+	bool seaside(int i, int s) const { return at(i, s * (t.barrier() + 12)).y < -14; }
+
+	/** City street dressing: lane paint, cycle lane, stone kerbs, raised pavement and bollards. */
+	void street(Mesh& m, int from, int to) const
+	{
+		const double W = t.halfWidth, B = t.barrier();
+		const std::vector<double> cross = crossings();
+		auto gap = [&](int i) { double d = 1e9; for (double c : cross) d = std::min(d, std::fabs(c - t.at(i).s)); return d; };
+		const Vec3 Z(0, 0, 1);
+		for (int i = from; i < to; ++i)
+		{
+			const double g0 = std::min(gap(i), gap(i + 1)), sNow = t.at(i).s;
+			const bool open = g0 < 9.5, grid = sNow > t.length - 60 || sNow < 16;
+			auto line = [&](Mat k, double a, double b, double lift) { strip(m, i, i + 1, {a, b}, [k](const Vec3&) { return k; }, lift); };
+			if (!open && !grid) { line(Mat::YellowLine, -.22, -.11, .011); line(Mat::YellowLine, .11, .22, .011); }
+			for (int s = -1; s <= 1; s += 2)
+			{
+				auto side = [&](Mat k, double a, double b, double lift) { s > 0 ? line(k, a, b, lift) : line(k, -b, -a, lift); };
+				if (!open && !grid && i % 5 < 2) side(Mat::WhiteLine, W * .5 - .05, W * .5 + .05, .011);
+				if (!open) { side(Mat::BikeLane, W + .30, W + 1.95, .008); side(Mat::WhiteLine, W + .18, W + .30, .011); side(Mat::WhiteLine, W + 1.95, W + 2.05, .011); }
+				// Kerb stone, then slabs. Both drop to road level at side streets.
+				const bool sea = seaside(i, s);
+				const double h = g0 < 5 && !sea ? .025 : .15, C = B + .30, E = B + (sea ? 9.5 : kPavement);
+				auto P = [&](int e, double off, double z) { return at(i + e, s * off, z); };
+				auto face = [&](Mat k, const Vec3& a, const Vec3& b, const Vec3& c, const Vec3& d) { s > 0 ? m.quad(k, a, b, c, d) : m.quad(k, d, c, b, a); };
+				face(Mat::Stone, P(0, B, -.05), P(1, B, -.05), P(1, B + .02, h), P(0, B + .02, h));
+				face(Mat::Stone, P(0, B + .02, h), P(1, B + .02, h), P(1, C, h + .004), P(0, C, h + .004));
+				const Mat slab = h < .1 ? Mat::Asphalt : Mat::Paving;
+				const double cut[] = {C, B + 2, B + 4.5, E};
+				for (int k = 0; k < 3; ++k) face(slab, P(0, cut[k], h), P(1, cut[k], h), P(1, cut[k + 1], h + .01), P(0, cut[k + 1], h + .01));
+				face(Mat::Concrete, P(0, E, h + .01), P(1, E, h + .01), P(1, E, -2.5), P(0, E, -2.5));
+				if (guardrail(i, s) && g0 > 5) CityKit::tube(m, Mat::Interior, {P(0, B + .30, h), P(0, B + .30, h + .80), P(0, B + .30, h + .82), P(0, B + .30, h + .92), P(0, B + .30, h + .95)}, {.075, .06, .075, .07, 0}, 7);
+				if (sea) // promenade balustrade
+				{
+					const Vec3 a = P(0, E - .2, 0), b = P(1, E - .2, 0), f = (b - a).norm(), y = Z.cross(f).norm();
+					for (double z : {.55, .85, 1.18}) m.box(z > 1 ? Mat::Building : Mat::Steel, (a + b) * .5 + Z * z, f, y, f.cross(y), {(b - a).len() * .5, z > 1 ? .07 : .02, z > 1 ? .04 : .02});
+					m.box(Mat::Building, a + Z * .6, f, y, f.cross(y), {.05, .05, .58});
+				}
+				if (i % 23 == (s > 0 ? 4 : 15)) CityKit::tube(m, Mat::Steel, {at(i, s * W * .27, .006), at(i, s * W * .27, .012), at(i, s * W * .27, .012)}, {.36, .34, 0}, 18); // manhole
+				if (i % 14 == 6 && !open) m.box(Mat::Interior, P(0, B - .28, .006), Vec3(t.at(i).tx, t.at(i).ty, 0), Vec3(-t.at(i).ty, t.at(i).tx, 0), Z, {.42, .22, .006}); // drain
+			}
+		}
+		for (double c : cross)
+		{
+			const double a = t.at(from).s;
+			if (c < a || c >= a + (to - from) * t.step) continue;
+			for (int e = -1; e <= 1; e += 2)
+			{
+				for (double y = -B + .5; y < B - .4; y += 1.0) ribbon(m, Mat::WhiteLine, c + e * 7.2 - 1.4, c + e * 7.2 + 1.4, 1, [=](double) { return y; }, [](double) { return .25; }, .012);
+				ribbon(m, Mat::WhiteLine, c + e * 9.6 - .2, c + e * 9.6 + .2, 1, [](double) { return 0; }, [=](double) { return B - .3; }, .011);
+			}
+		}
+	}
+
 	/** Paint, fences, tyre walls, braking boards: no collision needed. */
 	Mesh detailChunk(int from, int to) const
 	{
@@ -848,10 +923,11 @@ public:
 		const double W = t.halfWidth, B = t.barrier();
 		const Vec3 Z(0, 0, 1);
 		roadWear(m, from, to);
+		if (!openCountry()) street(m, from, to);
 		for (int s = -1; s <= 1; s += 2)
 		{
 			const double a = s > 0 ? W - .22 : -W + .10;
-			strip(m, from, to, {a, a + .12}, [](const Vec3&) { return Mat::WhiteLine; }, 0.012);
+			if (openCountry()) strip(m, from, to, {a, a + .12}, [](const Vec3&) { return Mat::WhiteLine; }, 0.012);
 			for (int i = from; i < to; ++i)
 			{
 				const TrackNode& n = t.at(i);
@@ -863,7 +939,7 @@ public:
 					for (int k = 0; k < 3; ++k)
 						m.box((i / 3) % 2 ? Mat::TyreWall : Mat::WhiteLine, at(i, s * (B - .45), .18 + .34 * k), f, r, Z, {t.step * .5, .32, .155});
 				}
-				if (guardrail(i, s))
+				if (guardrail(i, s) && openCountry())
 				{
 					// Pressed W-beam on posts, drawn from both sides.
 					static const double prof[7][2] = {{0, .74}, {-.055, .70}, {-.055, .65}, {.0, .585}, {-.055, .52}, {-.055, .47}, {0, .43}};
@@ -1391,7 +1467,18 @@ public:
 	std::vector<Plant> plants(uint32_t seed) const
 	{
 		std::vector<Plant> out;
-		if (!openCountry()) return out;
+		if (!openCountry())
+		{
+			Rng g(seed);
+			for (int s = -1; s <= 1; s += 2)
+				for (double d = 6; d < t.length; d += 13)
+				{
+					const Vec3 p = t.pointAt(d, s * (t.barrier() + 3.05)); const TrackPoint q = t.sample(p.x, p.y);
+					if (toCrossing(d) < 11 || seaside(q.index, s) || std::fabs(q.lateral) < t.barrier() + 3.01) continue;
+					out.push_back({{Vec3(p.x, p.y, q.height - .12), g.range(0, 2 * kPi), g.range(.66, .92), q.index}, int(g.next01() * 3) % 3});
+				}
+			return out;
+		}
 		Rng g(seed);
 		const bool dry = t.info.theme == Theme::Desert;
 		double x0, y0, x1, y1; bounds(dry ? 200 : 330, x0, y0, x1, y1);
@@ -1559,58 +1646,115 @@ public:
 		// Sea, out to the horizon.
 		m.quad(Mat::Water, {-5000, -6000, 0}, {5000, -6000, 0}, {5000, -50, 0}, {-5000, -50, 0});
 
-		// City blocks: every lot far enough from the racing surface gets a building.
-		double x0, y0, x1, y1; bounds(330, x0, y0, x1, y1);
-		for (double x = x0; x < x1; x += 40)
-			for (double y = 34; y < y1; y += 40)
+		// Terraces along the circuit, broken by side streets.
+		struct Lot { Vec3 c, f; double hx, hy; };
+		std::vector<Lot> lots;
+		auto apart = [](const Lot& a, const Lot& b) {
+			const Vec3 d = b.c - a.c, ax[4] = {a.f, {-a.f.y, a.f.x, 0}, b.f, {-b.f.y, b.f.x, 0}};
+			for (const Vec3& n : ax)
+				if (std::fabs(d.x * n.x + d.y * n.y) > a.hx * std::fabs(n.dot(ax[0])) + a.hy * std::fabs(n.dot(ax[1])) + b.hx * std::fabs(n.dot(ax[2])) + b.hy * std::fabs(n.dot(ax[3])) - .05) return true;
+			return false;
+		};
+		auto fits = [&](const Lot& l, double clear) {
+			const Vec3 r(-l.f.y, l.f.x, 0);
+			for (int i = -1; i <= 1; ++i) for (int j = -1; j <= 1; ++j) { const Vec3 p = l.c + l.f * (l.hx * i) + r * (l.hy * j); if (distance(p.x, p.y) < clear) return false; }
+			for (const Lot& o : lots) if (!apart(l, o)) return false;
+			return true;
+		};
+		const std::vector<double> cross = crossings();
+		for (int s = -1; s <= 1; s += 2)
+			for (double d = 0; d < t.length;)
 			{
-				const double hx = g.range(11, 16), hy = g.range(11, 16);
-				const double clear = std::sqrt(hx * hx + hy * hy) + B + 3.0;
-				if (std::fabs(t.sample(x, y).lateral) < clear || distance(x, y) < clear) continue;
-				const double d = std::hypot(x - 300, y - 330);
-				const double tall = std::exp(-d * d / (240.0 * 240.0));
-				const int floors = y < 80 ? 4 + int(g.next01() * 5) : 3 + int(g.next01() * 6 + tall * g.range(8, 34));
-				building(m, {x, y, 2.4}, hx, hy, floors, g);
+				const double w = g.range(12, 23), deep = 15, mid = d + w * .5;
+				Vec3 f; Vec3 p = t.pointAt(mid, s * (B + kPavement), &f); f.z = 0; f = f.norm();
+				const Vec3 out = Z.cross(f) * double(-s);
+				const Lot l{p - out * (deep * .5 + .03), f, w * .5, deep * .5};
+				double near = 1e9; for (double c : cross) near = std::min(near, std::fabs(c - mid));
+				if (l.c.y < 6 || near < w * .5 + 5.2 || !fits(l, B + kPavement - .5)) { d += 2; continue; }
+				lots.push_back(l);
+				const double pick = g.next01();
+				CityKit::house(m, WallFrame(p + Z * .16, out), w, deep, 2 + int(g.next01() * 5), pick < .36 ? 0 : pick < .56 ? 1 : pick < .82 ? 2 : 3, g);
+				d += w + .02;
 			}
-		// Seafront palms in two rows, plus palms through the streets.
-		for (int i = 0; i < t.count(); i += 9)
+		// Side streets run back between the terraces.
+		for (double c : cross)
 			for (int s = -1; s <= 1; s += 2)
 			{
-				const Vec3 p = at(i, s * (B + g.range(2.2, 3.4)), -.3);
-				if (distance(p.x, p.y) > B + 1.6 && g.next01() < .8) palm(m, p, g.range(8, 13), g);
+				Vec3 f; t.pointAt(c, 0, &f); f.z = 0; f = f.norm();
+				if (seaside(t.sample(t.pointAt(c, 0).x, t.pointAt(c, 0).y).index, s)) continue;
+				Vec3 last[2];
+				for (int k = 0; k <= 16; ++k)
+				{
+					const double off = B + kPavement - .2 + 3.0 * k; const Vec3 q = t.pointAt(c, s * off);
+					if (k && distance(q.x, q.y) < off - 6) break;
+					Vec3 e[2] = {q - f * 4.4, q + f * 4.4}; for (Vec3& v : e) v.z = terrainHeight(v.x, v.y) + .12;
+					if (k) { s > 0 ? m.quad(Mat::Asphalt, last[0], last[1], e[1], e[0]) : m.quad(Mat::Asphalt, e[0], e[1], last[1], last[0]); }
+					last[0] = e[0]; last[1] = e[1];
+				}
+				// Signals: mast arm over the lanes, amber for the race.
+				const Vec3 o = t.pointAt(c + 9.5 * s, s * (B + .8)) + Z * .15, in = Z.cross(f) * double(-s);
+				CityKit::tube(m, Mat::Interior, {o, o + Z * .3, o + Z * 5.6, o + Z * 6.2 + in * .5, o + Z * 6.4 + in * 1.4, o + Z * 6.5 + in * 7.5}, {.16, .11, .09, .08, .07, .045}, 8);
+				for (double y : {3.6, 7.1})
+				{
+					const Vec3 h = o + in * y + Z * 5.95; m.box(Mat::BoardYellow, h, f, Z.cross(f), Z, {.13, .17, .48});
+					for (int k = -1; k <= 1; ++k) m.box(k ? Mat::Interior : Mat::LampGlow, h - f * .14 + Z * (.3 * k), f, Z.cross(f), Z, {.02, .11, .11});
+				}
 			}
-		for (int k = 0; k < 110; ++k)
-		{
-			const double x = g.range(x0, x1), y = g.range(-62, -32);
-			palm(m, {x, y, t.hills(x, y) - .3}, g.range(7, 14), g);
-		}
-		// Street lamps reaching over the track.
+		// Taller blocks behind, fading into the haze.
+		double x0, y0, x1, y1; bounds(210, x0, y0, x1, y1);
+		for (double x = x0; x < x1; x += 56)
+			for (double y = 40; y < y1; y += 56)
+			{
+				const double hx = g.range(11, 16), hy = g.range(11, 16);
+				if (!fits({{x, y, 0}, {1, 0, 0}, hx, hy}, B + 13)) continue;
+				const double d = std::hypot(x - 300, y - 330), tall = std::exp(-d * d / (260.0 * 260.0));
+				building(m, {x, y, 2.4}, hx, hy, 6 + int(g.next01() * 6 + tall * g.range(8, 34)), g);
+			}
+		// Pavement furniture, and palms on the sea side.
+		for (int s = -1; s <= 1; s += 2)
+			for (double d = 3; d < t.length; d += 8)
+			{
+				Vec3 f; const Vec3 o = t.pointAt(d, s * (B + 1.35), &f) + Z * .155; f.z = 0; f = f.norm();
+				const TrackPoint q = t.sample(o.x, o.y); const Vec3 r = Z.cross(f) * double(s);
+				double near = 1e9; for (double c : cross) near = std::min(near, std::fabs(c - d));
+				if (near < 12 || std::fabs(q.lateral) < B + 1.2) continue;
+				const double k = g.next01();
+				if (seaside(q.index, s))
+				{
+					if (int(d / 8) % 2 == 0) palm(m, o + r * 1.9 - Z * .3, g.range(9, 13), g); else if (k < .5) CityKit::bench(m, o + r * 5.2, f, r);
+					continue;
+				}
+				if (k < .14) CityKit::bench(m, o, f, r); else if (k < .26) CityKit::bin(m, o); else if (k < .34) CityKit::hydrant(m, o - r * .45, f, r);
+				else if (k < .50) CityKit::planter(m, o, f, g);
+				else if (k < .60) for (int e = 0; e < 2 + int(g.next01() * 2); ++e) CityKit::newsBox(m, o + f * (.6 * e), r, e == 0 ? Mat::BoardBlue : e == 1 ? Mat::KerbRed : Mat::BoardYellow);
+				else if (k < .64) CityKit::shelter(m, o + r * .1, f, r, g);
+				else if (k < .74) CityKit::cafe(m, o + r * 3.4, f, r, g.next01() < .5 ? Mat::PastelCream : Mat::KerbRed);
+			}
+		// Street lamps: tapered post with a swept arm.
 		for (const Vec3& l : lampPositions())
 		{
 			const TrackPoint q = t.sample(l.x, l.y);
 			const TrackNode& n = t.at(q.index);
-			const Vec3 r = Vec3(-n.ty, n.tx, 0) * signd(q.lateral), f(n.tx, n.ty, 0);
-			m.box(Mat::Steel, l + r * 1.9 - Z * 4.0, X, Y, Z, {.08, .08, 4.3});
-			m.box(Mat::Steel, l + r * .9 + Z * .22, f, Z.cross(f), Z, {.05, 1.0, .05});
-			m.box(Mat::LampGlow, l + Z * .10, f, Z.cross(f), Z, {.20, .55, .05});
+			const Vec3 r = Vec3(-n.ty, n.tx, 0) * signd(q.lateral), f(n.tx, n.ty, 0), b = l + r * 2.2;
+			std::vector<Vec3> c = {b - Z * 7.95, b - Z * 7.4, b - Z * 7.35, b - Z * 1.6}; std::vector<double> w = {.17, .16, .095, .07};
+			for (int k = 1; k <= 6; ++k) { const double a = kPi * .5 * k / 6; c.push_back(b - Z * 1.6 + Z * (1.75 * std::sin(a)) - r * (2.0 * (1 - std::cos(a)))); w.push_back(.07 - .004 * k); }
+			CityKit::tube(m, Mat::Interior, c, w, 8);
+			m.box(Mat::Interior, l + Z * .17, f, Z.cross(f), Z, {.16, .42, .05}); m.box(Mat::LampGlow, l + Z * .10, f, Z.cross(f), Z, {.12, .34, .025});
+			if (q.index % 32 == 0) // civic banner in the city's own colours
+			{
+				m.box(Mat::Interior, b - Z * 2.5 + r * .45, f, Z.cross(f), Z, {.015, .45, .015});
+				m.box(q.index % 64 ? Mat::PastelPink : Mat::Seat, b - Z * 3.4 + r * .48, f, Z.cross(f), Z, {.008, .36, .88});
+			}
 		}
-		// Neon arches over the seafront straight.
-		for (double s : {120.0, 300.0, t.length - 230.0})
+		// Festoon bulbs strung over the seafront.
+		for (double s = 60; s < 440; s += 38)
 		{
 			Vec3 f; const Vec3 c = t.pointAt(s, 0, &f); f.z = 0; f = f.norm(); const Vec3 r = Z.cross(f);
-			Vec3 last;
-			for (int k = 0; k <= 20; ++k)
-			{
-				const double a = kPi * k / 20;
-				const Vec3 p = c + r * ((B + 1.2) * std::cos(a)) + Z * (3.0 + 8.0 * std::sin(a));
-				if (k)
-				{
-					const Vec3 az = (p - last).norm(), ay = az.cross(f).norm();
-					m.box(k & 1 ? Mat::NeonPink : Mat::NeonCyan, (p + last) * .5, f, ay, f.cross(ay), {.12, .12, (p - last).len() * .5});
-				}
-				last = p;
-			}
-			for (int k = -1; k <= 1; k += 2) m.box(Mat::Steel, c + r * (k * (B + 1.2)) + Z * 1.4, f, r, Z, {.2, .2, 1.7});
+			std::vector<Vec3> line; std::vector<double> w;
+			for (int k = 0; k <= 16; ++k) { const double u = k / 8.0 - 1; line.push_back(c + r * (u * (B + 1.7)) + Z * (6.2 + 1.5 * u * u)); w.push_back(.012); }
+			CityKit::tube(m, Mat::Interior, line, w, 4);
+			for (int k = 1; k < 16; ++k) m.ellipsoid(Mat::LampGlow, line[size_t(k)] - Z * .10, {.06, .06, .08}, 6);
+			for (int k = -1; k <= 1; k += 2) CityKit::post(m, Mat::Interior, c + r * (k * (B + 1.7)), .09, .06, 7.8, 8);
 		}
 		m.finish();
 		return m;
@@ -1664,12 +1808,15 @@ private:
 	{
 		const double fh = 3.4, h = floors * fh;
 		const bool tower = floors > 12;
-		static const Mat walls[4] = {Mat::PastelPink, Mat::PastelMint, Mat::PastelCream, Mat::Building};
+		static const Mat walls[4] = {Mat::Stone, Mat::Brick, Mat::PastelCream, Mat::Concrete};
 		const Mat wall = tower ? (g.next01() < .5 ? Mat::Window : Mat::Building) : walls[int(g.next01() * 4) & 3];
 		const Mat neon = g.next01() < .55 ? Mat::NeonPink : Mat::NeonCyan;
 		m.box(wall, b + Vec3(0, 0, h * .5), {hx, hy, h * .5});
 		// Window bands, some of them lit. Panes sit just proud of the wall.
-		for (int f = 0; f < floors; ++f)
+		if (tower) for (int f = 4; f < floors; ++f) // floor slabs give a glass tower its scale
+			for (const Vec3& n : {Vec3(1, 0, 0), Vec3(-1, 0, 0), Vec3(0, 1, 0), Vec3(0, -1, 0)})
+				CityKit::wall(m, Mat::Concrete, WallFrame(b + n * (n.x != 0 ? hx : hy), n), n.x != 0 ? -hy : -hx, n.x != 0 ? hy : hx, f * fh + 2.75, f * fh + 3.45, .07);
+		for (int f = 3; f < floors; ++f) // the terraces in front hide everything lower
 			for (int side = 0; side < 4; ++side)
 			{
 				const bool xf = side < 2;
@@ -1678,7 +1825,7 @@ private:
 				for (int k = 0; k < panes; ++k)
 				{
 					const double c = span * (-.75 + .5 * k), z = b.z + f * fh + 1.9;
-					const Mat w = g.next01() < .40 ? Mat::LitWindow : Mat::Window;
+					const Mat w = g.next01() < .16 ? Mat::LitWindow : Mat::Window;
 					if (w == wall) continue;
 					// Single quads: there are tens of thousands of these.
 					const double e = span * .19, zl = z - .95, zh = z + .95;

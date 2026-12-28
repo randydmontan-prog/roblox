@@ -24,7 +24,7 @@ def import_textures():
             t.automated = t.replace_existing = t.save = True
             tasks.append(t)
     TOOLS.import_asset_tasks(tasks)
-    for name in ("Asphalt", "Grass", "Sand", "Rock", "Concrete", "Earth"):
+    for name in ("Asphalt", "Grass", "Sand", "Rock", "Concrete", "Earth", "Brick", "Stone", "Paving", "Bark"):
         n = unreal.load_asset(f"{TEX}/T_{name}_N")
         n.set_editor_property("srgb", False)
         n.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_NORMALMAP)
@@ -192,6 +192,16 @@ float3 m = UnpackNormalMap(Texture2DSample(T, TSampler, q)).xyz;
 m.xy *= B * (1 - .85 * far) * (1 - Pool);
 float3 o = a.z > .6 ? float3(m.xy, 0) : a.x > a.y ? float3(0, m.xy) : float3(m.x, 0, m.y);
 return normalize(N + o);""", 3, T=tn, P=w, N=n, Eye=eye, Size=size, B=g.node("Constant", r=bump), Pool=water, S=shade, **earth_n))
+    g.done(instanced=name == "Bark")  # tree trunks are instanced
+
+
+def city():
+    """Shop signs and lit rooms from one original picture. Vertex red dims a window."""
+    g = Graph("M_City")
+    t = g.node("TextureSample", texture=unreal.load_asset(f"{TEX}/T_City"))
+    g.out(P.MP_BASE_COLOR, g.hlsl("return T * .35;", 3, T=t))
+    g.out(P.MP_ROUGHNESS, g.scalar("Roughness", .8))
+    g.out(P.MP_EMISSIVE_COLOR, g.hlsl("return T * G * K * (1 - S.r);", 3, T=t, G=g.vector("Glow", 1, 1, 1), K=g.scalar("GlowStrength", 4), S=g.node("VertexColor")))
     g.done()
 
 
@@ -329,6 +339,11 @@ def run(with_bake=True):
     ground("Sand", 4, .8, .95)
     ground("Rock", 9, 1.0, .9)
     ground("Concrete", 5, .5, .82)
+    ground("Brick", 2.2, .9, .88)
+    ground("Stone", 2.6, .8, .80)
+    ground("Paving", 3.6, .7, .82)
+    ground("Bark", 1.1, 1.1, .95)
+    city()
     foliage()
     leaves("M_Leaf", "T_Leaf")
     leaves("M_Needle", "T_Needle")

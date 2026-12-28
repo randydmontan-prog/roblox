@@ -42,7 +42,7 @@ namespace
 		{TEXT("M_Concrete"), TEXT("FFFFFF"), 0.88f, 0.00f, nullptr, 0},    // Concrete
 		{TEXT("M_Surface"), TEXT("80868C"), 0.42f, 0.90f, nullptr, 0},     // Steel
 		{TEXT("M_Foliage"), TEXT("3C5A24"), 0.80f, 0.00f, nullptr, 0},     // Foliage
-		{TEXT("M_Surface"), TEXT("4B3A2B"), 0.95f, 0.00f, nullptr, 0},     // Bark
+		{TEXT("M_Bark"), TEXT("FFFFFF"), 0.95f, 0.00f, nullptr, 0},     // Bark
 		{TEXT("M_Surface"), TEXT("1F4C93"), 0.60f, 0.00f, nullptr, 0},     // Seat
 		{TEXT("M_Concrete"), TEXT("FFFFFF"), 0.75f, 0.00f, nullptr, 0},    // Building
 		{TEXT("M_Paint"), TEXT("0E1620"), 0.05f, 0.30f, nullptr, 0},       // Window
@@ -53,9 +53,9 @@ namespace
 		{TEXT("M_Sand"), TEXT("FFFFFF"), 0.98f, 0.00f, nullptr, 0},        // Sand
 		{TEXT("M_Rock"), TEXT("FFFFFF"), 0.92f, 0.00f, nullptr, 0},        // Rock
 		{TEXT("M_Water"), TEXT("0A2C3C"), 0.06f, 0.00f, nullptr, 0},       // Water
-		{TEXT("M_Concrete"), TEXT("F2A0AE"), 0.80f, 0.00f, nullptr, 0},    // PastelPink
-		{TEXT("M_Concrete"), TEXT("9ADCC9"), 0.80f, 0.00f, nullptr, 0},    // PastelMint
-		{TEXT("M_Concrete"), TEXT("F4E3BE"), 0.80f, 0.00f, nullptr, 0},    // PastelCream
+		{TEXT("M_Concrete"), TEXT("C99A86"), 0.80f, 0.00f, nullptr, 0},    // PastelPink
+		{TEXT("M_Concrete"), TEXT("9DB4A6"), 0.80f, 0.00f, nullptr, 0},    // PastelMint
+		{TEXT("M_Concrete"), TEXT("DCCDAE"), 0.80f, 0.00f, nullptr, 0},    // PastelCream
 		{TEXT("M_Surface"), TEXT("401028"), 0.40f, 0.00f, TEXT("FF2A8C"), 40}, // NeonPink
 		{TEXT("M_Surface"), TEXT("08333A"), 0.40f, 0.00f, TEXT("18DCFF"), 40}, // NeonCyan
 		{TEXT("M_Surface"), TEXT("443010"), 0.40f, 0.00f, TEXT("FFB868"), 80}, // LampGlow
@@ -69,6 +69,12 @@ namespace
 		{TEXT("M_Leaf"), TEXT("FFFFFF"), 0.75f, 0.00f, nullptr, 0},        // Leaf
 		{TEXT("M_Needle"), TEXT("FFFFFF"), 0.80f, 0.00f, nullptr, 0},      // Needle
 		{TEXT("M_Surface"), TEXT("5F7462"), 0.98f, 0.00f, nullptr, 0},     // Hill
+		{TEXT("M_Brick"), TEXT("FFFFFF"), 0.90f, 0.00f, nullptr, 0},       // Brick
+		{TEXT("M_Stone"), TEXT("FFFFFF"), 0.80f, 0.00f, nullptr, 0},       // Stone
+		{TEXT("M_Paving"), TEXT("FFFFFF"), 0.85f, 0.00f, nullptr, 0},      // Paving
+		{TEXT("M_City"), TEXT("FFFFFF"), 0.80f, 0.00f, TEXT("FFFFFF"), 4}, // Atlas
+		{TEXT("M_RoadPaint"), TEXT("C8901C"), 0.62f, 0.00f, nullptr, 0},   // YellowLine
+		{TEXT("M_RoadPaint"), TEXT("8A4A35"), 0.80f, 0.00f, nullptr, 0},   // BikeLane
 	};
 	static_assert(UE_ARRAY_COUNT(Looks) == apex::kMatCount, "Every apex::Mat needs a look");
 
