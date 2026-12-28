@@ -45,6 +45,11 @@ EMSCRIPTEN_KEEPALIVE float* vertices(int c, int m)
 	for (size_t i = 0; i < p.v.size(); ++i) for (float f : {float(p.v[i].x), float(p.v[i].z), float(p.v[i].y), float(p.n[i].x), float(p.n[i].z), float(p.n[i].y)}) buf.push_back(f);
 	return buf.data();
 }
+EMSCRIPTEN_KEEPALIVE float* shades(int c, int m)
+{
+	const MeshPart& p = meshes[size_t(c)].part[m]; if (p.shade.empty()) return nullptr;
+	buf.assign(p.shade.begin(), p.shade.end()); return buf.data();
+}
 EMSCRIPTEN_KEEPALIVE int* indices(int c, int m)
 {
 	std::vector<int>& i = meshes[size_t(c)].part[m].idx;
@@ -98,7 +103,8 @@ EMSCRIPTEN_KEEPALIVE float* sound(int frames, double rate)
 	static double last = 0; if (rate != last) { synth.setRate(rate); last = rate; }
 	const Vehicle& v = g.cars[0].v; double sl = 0, ru = 0;
 	for (const WheelState& w : v.wheel) if (w.contact) { sl = std::max(sl, saturate((w.tire.saturation - 1.0) / 1.5) * saturate(w.tire.slipSpeed / 6)); if (w.surface == Surface::Kerb && g.track.info.theme != Theme::NeonCoast) ru = 1; }
-	tone.rpm = float(v.rpm()); tone.load = float(v.appliedThrottle); tone.squeal = float(sl); tone.speed = float(v.speed); tone.rumble = float(ru);
+	double si = 0; for (const CarSlot& c : g.cars) if (c.police && c.active) si = std::max(si, saturate(1 - (c.v.body.pos - v.body.pos).len() / 160) * .8);
+	tone.siren = float(si); tone.rpm = float(v.rpm()); tone.load = float(v.appliedThrottle); tone.squeal = float(sl); tone.speed = float(v.speed); tone.rumble = float(ru);
 	audio.resize(size_t(frames)); synth.render(audio.data(), frames, 1, tone); return audio.data();
 }
 }

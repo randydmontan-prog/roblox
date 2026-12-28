@@ -9,6 +9,7 @@ const $ = id => document.getElementById(id);
 // Newest first. Updated as the Unreal project progresses.
 const LOG = [
   ['Now', 'Unreal layer: car pawn, game mode, HUD, menus, materials'],
+  ['Done', 'Realistic surface textures and rubbered-in racing line'],
   ['Done', 'Playable browser preview'],
   ['Done', 'Race, pursuit, drift and time-trial events'],
   ['Done', 'Police AI, nitrous, drift scoring, upgrades'],
@@ -19,15 +20,15 @@ $('log').replaceChildren(...LOG.map(([s, t]) => { const li = document.createElem
 
 const MAPS = [
   {name: 'Apex Ridge', note: 'Flowing countryside circuit in clear daylight', top: '#3f7fc4', low: '#cfe0ec', sun: [-.5, .62, -.45], sunC: '#fff2dc', sunI: 3.4, hemi: ['#bcd8f5', '#5a6a3c', 1.3], fog: ['#c5d6e2', 350, 2600], exp: .85},
-  {name: 'Palmera Bay', note: 'Neon beach-city street circuit at dusk', top: '#1b1240', low: '#ff7d62', sun: [-.75, .16, -.62], sunC: '#ff8d6a', sunI: 1.5, hemi: ['#8f6bd0', '#53304f', 1.25], fog: ['#a14a6a', 150, 1700], exp: 1.0, night: true},
+  {name: 'Palmera Bay', note: 'Neon beach-city street circuit at dusk', top: '#1b1240', low: '#ff7d62', sun: [-.75, .16, -.62], sunC: '#ff8d6a', sunI: 1.5, hemi: ['#a88ad8', '#6b4560', 1.9], fog: ['#a14a6a', 150, 1700], exp: 1.1, night: true},
   {name: 'Red Mesa', note: 'High-speed desert canyon at golden hour', top: '#4a78b0', low: '#ffd0a0', sun: [.8, .33, .5], sunC: '#ffca8c', sunI: 3.6, hemi: ['#c9cfe6', '#a5673f', 1.0], fog: ['#e6b892', 300, 3000], exp: .85},
 ];
 const MODES = [['Street race', 'Start last, finish first'], ['Police pursuit', 'Lose the police before they box you in'], ['Drift attack', 'Two minutes to bank drift points'], ['Time trial', 'You against the clock']];
 
 // Same order as apex::Mat in ApexMesh.h: colour, roughness, metalness, emissive.
 const M = [['#c01818', .28, .35], ['#f2f2f2', .3, .1], ['#111214', .5, .2], ['#0a0d10', .06, .1], ['#ffffff', .1, 0, '#fff3d0'], ['#7a0505', .3, 0, '#ff1a1a'], ['#b8bcc2', .28, .9], ['#151515', .9, 0], ['#777777', .35, .9], ['#e0b000', .4, .1],
-  ['#3b3c40', .93, 0], ['#e4e4e4', .7, 0], ['#b81414', .6, 0], ['#55742f', 1, 0], ['#b59c70', 1, 0], ['#a5a5a2', .9, 0], ['#8b9096', .45, .7], ['#33552a', 1, 0], ['#54402d', 1, 0], ['#2456a6', .7, 0], ['#dcdedf', .7, 0], ['#17222e', .1, .5], ['#1450b4', .5, 0], ['#f0c020', .5, 0], ['#1a1a1a', .95, 0],
-  ['#8d8583', .95, 0], ['#d9b27c', 1, 0], ['#a4532f', 1, 0], ['#0f3a56', .08, .2], ['#f0a3b0', .8, 0], ['#9fdccb', .8, 0], ['#f3e3c0', .8, 0], ['#401028', .4, 0, '#ff2f92'], ['#08333a', .4, 0, '#22e0ff'], ['#443010', .4, 0, '#ffc070'], ['#4a3a22', .4, 0, '#ffb860'], ['#476b3a', .95, 0]];
+  ['#434447', .93, 0], ['#e4e4e4', .7, 0], ['#b81414', .6, 0], ['#474f3a', 1, 0], ['#b8aa90', 1, 0], ['#a5a5a2', .9, 0], ['#8b9096', .45, .7], ['#33552a', 1, 0], ['#54402d', 1, 0], ['#2456a6', .7, 0], ['#dcdedf', .7, 0], ['#17222e', .1, .5], ['#1450b4', .5, 0], ['#f0c020', .5, 0], ['#1a1a1a', .95, 0],
+  ['#8d8583', .95, 0], ['#cdb89a', 1, 0], ['#8d7468', 1, 0], ['#0f3a56', .08, .2], ['#f0a3b0', .8, 0], ['#9fdccb', .8, 0], ['#f3e3c0', .8, 0], ['#401028', .4, 0, '#ff2f92'], ['#08333a', .4, 0, '#22e0ff'], ['#443010', .4, 0, '#ffc070'], ['#4a3a22', .4, 0, '#ffb860'], ['#476b3a', .95, 0]];
 const GLOW = {4: 1.6, 5: 1.4, 32: 2.4, 33: 2.2, 34: 3, 35: .7};
 const PAINT = ['#e0341f', '#1758c4', '#f0b90a', '#0f8a56', '#e8701a', '#3a3f49', '#7d2bb0', '#dfe3e6'];
 
@@ -35,22 +36,34 @@ const coarse = matchMedia('(pointer:coarse)').matches;
 let C, renderer, scene, camera, composer, sun, cars = [], level = null, playing = false, cam = 0, pick = {map: 1, mode: 0};
 const body = [], wheelR = [], wheelL = [];
 
-// World-space grain so large flat surfaces do not read as plastic.
-function grain(mat, scale, amount) {
+// Tiling photo-style textures (made by Tools/make_textures.py), mapped by world position
+// so every surface gets a consistent real-world scale. Two scales hide the repetition.
+const tl = new T.TextureLoader(), TEX = {};
+function tex(n) { const t = tl.load('tex/T_' + n + '.jpg'); t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = 8; if (n.endsWith('_C')) t.colorSpace = T.SRGBColorSpace; return t; }
+function surface(mat, name, metres, bump, tone) {
+  TEX[name] ??= [tex(name + '_C'), tex(name + '_N')];
   mat.onBeforeCompile = s => {
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW;').replace('#include <project_vertex>', '#include <project_vertex>\nvW=(modelMatrix*vec4(transformed,1.)).xyz;');
+    s.uniforms.tC = {value: TEX[name][0]}; s.uniforms.tN = {value: TEX[name][1]};
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float shade;varying float vS;varying vec3 vW,vG;').replace('#include <project_vertex>', '#include <project_vertex>\nvS=shade;vW=(modelMatrix*vec4(transformed,1.)).xyz;vG=normal;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-varying vec3 vW;float h2(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
-float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h2(i),h2(i+vec2(1,0)),f.x),mix(h2(i+vec2(0,1)),h2(i+vec2(1,1)),f.x),f.y);}`)
+varying float vS;varying vec3 vW,vG;uniform sampler2D tC,tN;
+vec2 wuv(){vec3 a=abs(vG);return (a.y>.6?vW.xz:a.x>a.z?vW.zy:vW.xy)/${metres.toFixed(2)};}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
-{float d=1.-smoothstep(20.,90.,distance(vW,cameraPosition));float g=.5*vn(vW.xz*.13)+.3*vn(vW.xz*.9)+.35*d*(vn(vW.xz*${scale.toFixed(1)})-.5)+.1;diffuseColor.rgb*=1.+${amount.toFixed(2)}*(g-.5);}`);
+vec2 q=wuv();float farK=smoothstep(12.,120.,distance(vW,cameraPosition));
+vec3 t1=mix(texture2D(tC,q).rgb,texture2D(tC,q.yx*.61+.37).rgb,.35+.4*farK);float macro=dot(texture2D(tC,q*.031).rgb,vec3(.3333))/${tone.toFixed(4)};
+diffuseColor.rgb*=t1/${tone.toFixed(4)}*mix(1.,macro,.35);diffuseColor.rgb*=1.-.62*vS;`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor*=1.-.22*vS;')
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+{vec3 m=texture2D(tN,q).xyz*2.-1.;m.xy*=${bump.toFixed(2)}*(1.-.85*farK);vec3 g=abs(vG);vec3 wt=g.y>.6?vec3(m.x,0.,m.y):g.x>g.z?vec3(0.,m.y,m.x):vec3(m.x,m.y,0.);normal=normalize(normal+(viewMatrix*vec4(wt,0.)).xyz);}`);
   };
+  mat.customProgramCacheKey = () => name + metres;
   return mat;
 }
 const mats = M.map((m, i) => {
   const o = new T.MeshStandardMaterial({color: m[0], roughness: m[1], metalness: m[2]});
   if (m[3]) { o.emissive.set(m[3]); o.emissiveIntensity = GLOW[i]; }
-  if (i === 10) grain(o, 28, .55); if ([13, 14, 25, 26, 27].includes(i)) grain(o, 9, .8);
+  const S = {10: ['Asphalt', 3.2, .9, 0.0248], 13: ['Grass', 4, .9, 0.0482], 14: ['Sand', 3, .8, 0.2324], 15: ['Concrete', 4, .6, 0.2248], 25: ['Concrete', 4, .6, 0.2248], 26: ['Sand', 5, .8, 0.2324], 27: ['Rock', 14, 1.2, 0.1038], 29: ['Concrete', 9, .3, 0.2248], 30: ['Concrete', 9, .3, 0.2248], 31: ['Concrete', 9, .3, 0.2248]}[i];
+  if (S) surface(o, ...S);
   return o;
 });
 
@@ -60,9 +73,11 @@ function readMesh(which) {
     const vc = C._vertexCount(c, m), ic = C._indexCount(c, m);
     if (!ic) continue;
     let p = C._vertices(c, m) >> 2; const v = new T.InterleavedBuffer(C.HEAPF32.slice(p, p + vc * 6), 6);
+    p = C._shades(c, m) >> 2; const sh = p ? C.HEAPF32.slice(p, p + vc) : new Float32Array(vc);
     p = C._indices(c, m) >> 2; const ix = C.HEAP32.slice(p, p + ic);
     const g = new T.BufferGeometry();
     g.setAttribute('position', new T.InterleavedBufferAttribute(v, 3, 0)); g.setAttribute('normal', new T.InterleavedBufferAttribute(v, 3, 3));
+    g.setAttribute('shade', new T.BufferAttribute(sh, 1));
     g.setIndex(new T.BufferAttribute(new Uint32Array(ix.buffer), 1));
     out.push([g, m]);
   }

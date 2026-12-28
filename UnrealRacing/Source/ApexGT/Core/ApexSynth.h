@@ -5,7 +5,7 @@
 
 namespace apex
 {
-struct SynthTargets { float rpm = 1500, load = 0, squeal = 0, speed = 0, rumble = 0, gain = 1; };
+struct SynthTargets { float rpm = 1500, load = 0, squeal = 0, speed = 0, rumble = 0, gain = 1, siren = 0; };
 
 class CarSynth
 {
@@ -43,7 +43,7 @@ private:
 			return y;
 		}
 	};
-	double rate = 48000, phase = 0, rpm = 1500, load = 0, sq = 0, spd = 0, rum = 0, gain = 0, lp = 0, hp = 0, windLp = 0, rumblePhase = 0;
+	double rate = 48000, phase = 0, rpm = 1500, load = 0, sq = 0, spd = 0, rum = 0, gain = 0, lp = 0, hp = 0, windLp = 0, rumblePhase = 0, sirenLfo = 0, sirenPhase = 0;
 	Band exhaust1, exhaust2, exhaust3, intake, squeal1, squeal2;
 	Rng rng{12345};
 
@@ -83,7 +83,12 @@ private:
 		if (rumblePhase >= 1.0) rumblePhase -= 1.0;
 		const double kerb = (rumblePhase < 0.5 ? 0.22 : -0.22) * rum;
 
-		double o = (e + wind + tyre + kerb) * gain;
+		// Two-tone wail, sweeping about 600-1300 Hz.
+		sirenLfo += 0.28 / rate; if (sirenLfo >= 1) sirenLfo -= 1;
+		sirenPhase += (950.0 - 350.0 * std::cos(2 * kPi * sirenLfo)) / rate; if (sirenPhase >= 1) sirenPhase -= 1;
+		const double siren = t.siren * 0.30 * std::tanh(2.5 * std::sin(2 * kPi * sirenPhase));
+
+		double o = (e + wind + tyre + kerb + siren) * gain;
 		hp += (o - hp) * 0.0025; // DC blocker
 		return float(clampd(0.8 * (o - hp), -1.0, 1.0));
 	}

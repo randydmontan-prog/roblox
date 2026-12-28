@@ -31,6 +31,7 @@ struct CarSlot
 	int number = 0;
 	int paint = 0;
 	double assistSteer = 0;
+	uint32_t teleports = 0; // bumped whenever the rules move the car directly
 	double impact = 0; // last collision strength, m/s; decays, drives sound and shake
 };
 
@@ -115,20 +116,20 @@ public:
 		{
 			CarSlot& c = cars[i];
 			if (!c.active) continue;
-			const std::vector<Rival> near = rivalsOf(i);
+			const std::vector<Rival> around = rivalsOf(i);
 			DriverInput in;
 			if (!go) { in.brake = 1; if (c.player) in.throttle = raw.throttle; }
 			else if (c.player && !c.entry.finished) in = shapeInput(c, raw, dt);
 			else if (c.police)
 			{
 				const CarSlot& p = cars[0];
-				in = c.cop.update(track, c.v, c.here, {gapTo(c, p), p.here.lateral, p.v.speed}, near, pursuit.heat, dt);
+				in = c.cop.update(track, c.v, c.here, {gapTo(c, p), p.here.lateral, p.v.speed}, around, pursuit.heat, dt);
 				if (c.cop.wantsReset && distance(c, p) > 60) c.active = false; // despawn, dispatch sends another
 				if (state == State::Finished) { in = DriverInput(); in.brake = 1; }
 			}
 			else
 			{
-				in = c.ai.update(track, c.v, c.here, near, dt);
+				in = c.ai.update(track, c.v, c.here, around, dt);
 				if (c.ai.wantsReset) resetTo(c, c.here.s, 0);
 				if (c.entry.finished) in.throttle *= 0.55; // cool-down lap
 				// Opponents spend nitrous on the straights.
@@ -156,6 +157,7 @@ public:
 		Vec3 f, u;
 		const Vec3 p = track.pointAt(s, lateral, &f, &u);
 		c.v.placeAt(p, f, u);
+		++c.teleports;
 		c.hint = -1;
 	}
 	void recoverPlayer() { resetTo(cars[0], cars[0].here.s, clampd(cars[0].here.lateral, -3.0, 3.0)); style.crash(); }

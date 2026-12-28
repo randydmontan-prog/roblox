@@ -21,6 +21,7 @@ struct MeshPart
 {
 	std::vector<Vec3> v, n;
 	std::vector<double> uv; // pairs
+	std::vector<double> shade; // per-vertex darkening, 0..1; empty means none
 	std::vector<int> idx;
 	int add(const Vec3& p, double u, double w) { v.push_back(p); uv.push_back(u); uv.push_back(w); return int(v.size()) - 1; }
 	void tri(int a, int b, int c) { idx.push_back(a); idx.push_back(b); idx.push_back(c); }
@@ -453,7 +454,19 @@ public:
 	{
 		Mesh m;
 		const double W = t.halfWidth, B = t.barrier();
-		strip(m, from, to, {-W, -W * .75, -W * .5, -W * .25, 0, W * .25, W * .5, W * .75, W}, [](const Vec3&) { return Mat::Asphalt; });
+		std::vector<double> lanes;
+		for (int k = -10; k <= 10; ++k) lanes.push_back(W * k / 10.0);
+		strip(m, from, to, lanes, [](const Vec3&) { return Mat::Asphalt; });
+		// Rubber laid down along the racing line, heaviest where tyres work hardest.
+		MeshPart& road = m[Mat::Asphalt];
+		for (const Vec3& q : road.v)
+		{
+			const TrackPoint at0 = t.sample(q.x, q.y, from);
+			const TrackNode& n = t.at(at0.index);
+			const double work = saturate(std::fabs(n.lineCurvature) * 45.0 + std::max(0.0, n.speed - t.at(at0.index + 12).speed) * 0.05);
+			const double side = (std::fabs(at0.lateral - n.line) - 0.8) / 1.0; // two wheel tracks
+			road.shade.push_back((0.22 + 0.55 * work) * std::exp(-side * side));
+		}
 		for (int s = -1; s <= 1; s += 2)
 		{
 			// Kerbs in alternating 2 m blocks; plain verge elsewhere.
