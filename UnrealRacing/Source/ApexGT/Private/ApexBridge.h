@@ -30,5 +30,8 @@ namespace ApexBridge
 	 * Builds a static mesh. OutKinds receives the material of each slot. With an AssetName
 	 * (editor only) it becomes a full asset that Nanite and distance fields can be built for.
 	 */
+	/** Baked asset if there is one, otherwise the same mesh built now. */
+	UStaticMesh* SharedMesh(UObject* Outer, const FString& Name, TFunctionRef<apex::Mesh()> Source, TArray<apex::Mat>& OutKinds);
+	FString SharedPath(const FString& Name);
 	UStaticMesh* MakeStaticMesh(UObject* Outer, const apex::Mesh& Source, TArray<apex::Mat>& OutKinds, const TCHAR* AssetName = nullptr);
 }

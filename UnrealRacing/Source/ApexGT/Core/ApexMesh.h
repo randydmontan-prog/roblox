@@ -4,6 +4,7 @@
 #pragma once
 #include "ApexTrack.h"
 #include <functional>
+#include <map>
 
 namespace apex
 {
@@ -13,6 +14,7 @@ enum class Mat : uint8_t
 	Asphalt, WhiteLine, KerbRed, Grass, Gravel, Concrete, Steel, Foliage, Bark,
 	Seat, Building, Window, BoardBlue, BoardYellow, TyreWall,
 	Sidewalk, Sand, Rock, Water, PastelPink, PastelMint, PastelCream, NeonPink, NeonCyan, LampGlow, LitWindow, Cactus,
+	Patch, Tar, Dirt, Wood, Interior, Leaf, Needle, Hill,
 	Count
 };
 constexpr int kMatCount = int(Mat::Count);
@@ -199,6 +201,7 @@ public:
 
 	static double halfWidth(double x) { return keys(x, {{2.36, .62}, {2.31, .78}, {2.18, .90}, {1.90, .965}, {1.44, .985}, {.75, .955}, {-.35, .955}, {-1.20, 1.0}, {-1.9, .985}, {-2.30, .93}}); }
 	static double deck(double x) { return keys(x, {{2.36, .37}, {2.29, .46}, {2.10, .56}, {1.75, .655}, {1.20, .765}, {.70, .85}, {0, .875}, {-1.1, .895}, {-1.8, .89}, {-2.30, .83}}); }
+	static double cabin(double x) { return keys(x, {{1.02, .66}, {.4, .735}, {-.6, .735}, {-1.4, .62}, {-2.0, .46}}); }
 	static double roof(double x) { return keys(x, {{1.02, .80}, {.35, 1.12}, {-.05, 1.235}, {-.45, 1.245}, {-1.0, 1.15}, {-1.6, .98}, {-2.0, .89}}); }
 
 	static Mesh body(const VehicleParams& p)
@@ -224,7 +227,7 @@ public:
 			}
 		}
 		auto section = [&](double i, double j) {
-			const double x = lerpd(kNose, kTail, i / double(NX - 1));
+			const double x = station(i, NX);
 			const int j0 = std::min(NT - 2, int(j));
 			const double a = lerpd(angle[size_t(j0)], angle[size_t(j0 + 1)], j - j0); // starts underneath
 			const double hw = halfWidth(x), top = deck(x);
@@ -243,33 +246,44 @@ public:
 			y -= signd(y) * 0.05 * saturate((0.30 - z) / 0.2) * saturate((ay - .6) / .3);
 			for (double wx : {fx, rx})
 			{
-				const double r = std::sqrt((x - wx) * (x - wx) + (z - axleZ) * (z - axleZ));
-				if (r < archR && std::fabs(y) > 0.60) y = signd(y) * 0.60;
+				const double dx = x - wx, dz = z - axleZ, r = std::sqrt(dx * dx + dz * dz);
+				if (std::fabs(y) <= 0.60 || r > archR + 0.020) continue;
+				const Vec3 rim(wx + dx * archR / r, 0, axleZ + dz * archR / r);
+				const bool inside = r < archR;
+				// Vertices beside the opening move onto the circle, so its edge is round, not stepped.
+				if (std::fabs(r - archR) < 0.020) return drop({rim.x, inside ? signd(y) * 0.60 : y, rim.z});
+				y = signd(y) * 0.60;
 			}
 			return drop({x, y, z});
 		};
 		m.grid(NX, NT, section, [&](const Vec3& q) {
 			const double z = q.z + cg, ay = std::fabs(q.y), x = q.x;
 			for (double wx : {fx, rx})
-				if (std::sqrt((x - wx) * (x - wx) + (z - axleZ) * (z - axleZ)) < archR + 0.004 && ay < 0.94 && z < axleZ + archR && ay > 0.3 && z < deck(x) - 0.03) return Mat::Carbon;
+				if (std::sqrt((x - wx) * (x - wx) + (z - axleZ) * (z - axleZ)) < archR + 0.004 && ay < 0.95 && ay > 0.5 && z < axleZ + archR + 0.004) return Mat::Carbon;
 			if (z < 0.16) return Mat::Carbon;
+			if (x < 0.98 && x > -1.66 && z > deck(x) - 0.06 && ay < cabin(x) - 0.035) return Mat::Interior; // under the glass
 			if (x > 2.02 && z < 0.34 && ay < 0.62) return Mat::Carbon;                          // front intake
 			if (x > 1.42 && x < 1.72 && ay < 0.44 && z > deck(x) - 0.05) return Mat::Carbon;     // bonnet radiator exit
 			if (x > 1.93 && x < 2.13 && ay > 0.56 && ay < 0.83 && z > 0.46)
 			{
 				// Smoked lens over two projectors and a running-light blade.
-				for (double cy : {0.635, 0.755}) if (std::hypot(x - 2.035, ay - cy) < 0.038) return Mat::HeadLight;
-				return x > 2.095 && x < 2.108 ? Mat::HeadLight : Mat::Glass;
+				for (double cy : {0.635, 0.755})
+				{
+					const double e = std::hypot(x - 2.030, ay - cy);
+					if (e < 0.021) return Mat::HeadLight;
+					if (e < 0.036) return Mat::Rim;
+				}
+				return x > 2.098 && x < 2.106 ? Mat::HeadLight : Mat::Window;
 			}
 			// Shut lines: doors, bonnet, front bumper, rear deck.
 			const double gap = 0.0045;
-			if (ay > 0.6 && z > 0.20 && z < 0.80 && (std::fabs(x - 0.50) < gap || std::fabs(x + 0.68 + 0.10 * (z - 0.5)) < gap)) return Mat::Rubber;
+			if (ay > 0.6 && z > 0.20 && z < 0.80 && (std::fabs(x - 0.50) < gap || std::fabs(x + 0.68) < gap)) return Mat::Rubber;
 			if (z > 0.6 && ay < 0.60 && (std::fabs(x - 1.86) < gap || std::fabs(x - 1.03) < gap || std::fabs(x + 1.98) < gap)) return Mat::Rubber;
 			if (z > 0.5 && x > 1.03 && x < 1.86 && std::fabs(ay - 0.60) < gap) return Mat::Rubber;
 			if (z > 0.6 && x < -1.98 && std::fabs(ay - 0.62) < gap) return Mat::Rubber;
 			if (std::fabs(x - 1.98) < gap && ay > 0.70) return Mat::Rubber;
 			// Door number roundel, fuel filler, bonnet pins.
-			if (ay > 0.6 && std::hypot(x + 0.08, z - 0.56) < 0.165) return std::hypot(x + 0.08, z - 0.56) > 0.153 ? Mat::Rubber : Mat::WhiteLine;
+			if (ay > 0.6 && std::hypot(x + 0.08, z - 0.56) < 0.165) return std::hypot(x + 0.08, z - 0.56) > 0.153 ? Mat::Rubber : Mat::Accent;
 			if (q.y > 0.6 && std::fabs(std::hypot(x + 0.95, z - 0.74) - 0.06) < gap) return Mat::Rubber;
 			if (z > 0.6 && std::hypot(x - 1.79, ay - 0.50) < 0.013) return Mat::Steel;
 			if (x > 0.55 && x < 0.82 && ay > 0.8 && z > 0.30 && z < 0.62) return Mat::Carbon;    // fender vent
@@ -291,15 +305,16 @@ public:
 
 		// Greenhouse.
 		const int GX = 81, GT = 33;
-		m.grid(GX, GT, [&](double i, double j) {
+		auto shell = [&](double i, double j) {
 			const double x = lerpd(1.02, -2.0, i / double(GX - 1));
 			const double a = kPi * j / (GT - 1);
 			const double base = deck(x) - 0.05, h = std::max(0.0, roof(x) - base);
-			const double w = keys(x, {{1.02, .66}, {.4, .735}, {-.6, .735}, {-1.4, .62}, {-2.0, .46}});
+			const double w = cabin(x);
 			const double zf = std::pow(std::sin(a), 0.62);
 			const double y = w * sgnPow(std::cos(a), 0.55) * (1.0 - 0.20 * zf);
 			return drop({x, y, base + h * zf});
-		}, [&](const Vec3& q) {
+		};
+		auto skin = [&](const Vec3& q) {
 			const double z = q.z + cg, x = q.x, ay = std::fabs(q.y);
 			const double top = roof(x);
 			if (x > 0.06 && z > deck(x) + 0.012 && ay < 0.60) return Mat::Glass;               // windscreen
@@ -309,7 +324,18 @@ public:
 			if (x < -0.86 && x > -1.62 && ay < 0.40) return Mat::Glass;                          // rear screen
 			if (ay > 0.10 && ay < 0.26) return Mat::Accent;
 			return Mat::Paint;
-		}, false, 3);
+		};
+		m.grid(GX, GT, shell, skin, false, 3);
+		{
+			// Headlining: the same shell seen from inside, minus the glass.
+			Mesh in;
+			in.grid(GX, GT, shell, [&](const Vec3& q) { return skin(q) == Mat::Glass ? Mat::Glass : Mat::Interior; }, true, 2);
+			MeshPart &a = in[Mat::Interior], &b = m[Mat::Interior];
+			const int base = int(b.v.size());
+			for (size_t i = 0; i < a.v.size(); ++i) b.add(a.v[i], a.uv[2 * i], a.uv[2 * i + 1]);
+			for (int i : a.idx) b.idx.push_back(base + i);
+		}
+		cockpit(m, cg);
 
 		const Vec3 X(1, 0, 0), Y(0, 1, 0), Z(0, 0, 1);
 		// Wheel-arch lips hide the cut line and read as wide-body flares.
@@ -410,12 +436,82 @@ public:
 		return m;
 	}
 
+	/** Body section positions, nudged so a column of vertices falls on every shut line. */
+	static double station(double i, int n)
+	{
+		const double step = (kTail - kNose) / (n - 1);
+		double i0 = 0, x0 = kNose;
+		for (double x : {1.98, 1.86, 1.03, 0.50, -0.68, -1.98, kTail})
+		{
+			const double i1 = x == kTail ? n - 1 : std::round((x - kNose) / step);
+			if (i <= i1) return lerpd(x0, x, (i - i0) / (i1 - i0));
+			i0 = i1; x0 = x;
+		}
+		return kTail;
+	}
+	/** Height of the cabin shell above a point, body coordinates with the ground at zero. */
+	static double shellTop(double x, double y)
+	{
+		const double base = deck(x) - 0.05, h = std::max(0.0, roof(x) - base);
+		double best = base;
+		for (int k = 0; k <= 200; ++k)
+		{
+			const double a = 0.5 * kPi * k / 200, zf = std::pow(std::sin(a), 0.62);
+			if (cabin(x) * std::pow(std::cos(a), 0.55) * (1.0 - 0.20 * zf) >= std::fabs(y)) best = base + h * zf;
+		}
+		return best;
+	}
+
+	/** What shows through the glass: dash, wheel, seat, helmet and roll cage. */
+	static void cockpit(Mesh& m, double cg)
+	{
+		const Vec3 X(1, 0, 0), Y(0, 1, 0), Z(0, 0, 1), o(0, 0, -cg);
+		auto tube = [&](Mat k, const Vec3& a, const Vec3& b, double r) {
+			const Vec3 az = (b - a).norm(), ax = (std::fabs(az.z) > .9 ? X : Z).cross(az).norm();
+			for (int i = 0; i < 2; ++i) // two rotated boxes read as a round tube at this size
+			{
+				const double c = std::cos(i * kPi / 4), d = std::sin(i * kPi / 4);
+				const Vec3 ay = az.cross(ax), u = ax * c + ay * d;
+				m.box(k, o + (a + b) * .5, u, az.cross(u), az, {r, r * .75, (b - a).len() * .5});
+			}
+		};
+		const double dy = -.34; // driver sits on the left
+		m.box(Mat::Interior, o + Vec3(.55, 0, .835), Vec3(.995, 0, -.09).norm(), Y, Vec3(.09, 0, .995).norm(), {.20, .50, .025});
+		m.box(Mat::Interior, o + Vec3(.42, dy, .885), {.07, .13, .03});
+		m.box(Mat::LitWindow, o + Vec3(.345, dy, .888), {.004, .09, .018});
+		for (int k = 0; k < 14; ++k)
+		{
+			const double a = 2 * kPi * k / 14, b = 2 * kPi * (k + 1) / 14;
+			auto at = [&](double q) { return Vec3(.20 + .05 * std::sin(q), dy + .16 * std::cos(q), .895 + .125 * std::sin(q)); };
+			tube(Mat::Rubber, at(a), at(b), .013);
+		}
+		m.box(Mat::Carbon, o + Vec3(.20, dy, .895), {.02, .13, .02});
+		m.box(Mat::Interior, o + Vec3(-.48, dy, .90), Vec3(.97, 0, .2).norm(), Y, Vec3(-.2, 0, .97).norm(), {.05, .25, .16}); // seat
+		for (int k = -1; k <= 1; k += 2) m.box(Mat::Interior, o + Vec3(-.40, dy + .20 * k, .96), {.10, .025, .09});
+		m.ellipsoid(Mat::Interior, o + Vec3(-.27, dy, .87), {.14, .23, .10}, 16); // shoulders
+		m.ellipsoid(Mat::Accent, o + Vec3(-.26, dy, 1.005), {.130, .110, .120}, 24); // helmet
+		m.ellipsoid(Mat::Window, o + Vec3(-.195, dy, 1.015), {.085, .094, .043}, 18); // visor
+		for (int k = -1; k <= 1; k += 2)
+		{
+			// Roll cage, hung just under the shell wherever it runs.
+			auto under = [&](double x, double y) { return Vec3(x, y * k, shellTop(x, y) - .055); };
+			tube(Mat::Steel, Vec3(-.66, .54 * k, .84), under(-.66, .42), .017);
+			tube(Mat::Steel, under(-.66, .42), under(-.15, .42), .015);
+			tube(Mat::Steel, under(-.15, .42), under(.25, .42), .015);
+			tube(Mat::Steel, under(.25, .42), Vec3(.62, .47 * k, .835), .015);
+			tube(Mat::Steel, under(-.66, .42), Vec3(-1.25, .36 * k, .87), .015);
+		}
+		const double bar = shellTop(-.66, .42) - .055;
+		tube(Mat::Steel, Vec3(-.66, -.42, bar), Vec3(-.66, .42, bar), .017);
+		tube(Mat::Steel, Vec3(-.67, -.52, .86), Vec3(-.67, .40, bar), .014);
+	}
+
 	/** Right-hand wheel (outer face +Y), centred on the hub, axle along Y. */
 	static Mesh wheel(const VehicleParams& p, bool left)
 	{
 		Mesh m;
 		const double R = p.wheelRadius, w = 0.155, r = 0.245;
-		m.lathe(Mat::Rubber, {}, {{-w + .02, r}, {-w, r + .03}, {-w - .004, R - .05}, {-w + .012, R - .014}, {-w + .035, R - .002}, {0, R}, {w - .035, R - .002}, {w - .012, R - .014}, {w + .004, R - .05}, {w, r + .03}, {w - .02, r}}, 56);
+		m.lathe(Mat::Rubber, {}, {{-w + .02, r}, {-w, r + .03}, {-w - .004, R - .05}, {-w + .012, R - .014}, {-w + .035, R - .002}, {-.078, R}, {-.076, R - .007}, {-.066, R - .007}, {-.064, R}, {-.005, R}, {-.003, R - .007}, {.007, R - .007}, {.009, R}, {.066, R}, {.068, R - .007}, {.078, R - .007}, {.080, R}, {w - .035, R - .002}, {w - .012, R - .014}, {w + .004, R - .05}, {w, r + .03}, {w - .02, r}}, 56);
 		m.lathe(Mat::Accent, {}, {{w + .0050, R - .062}, {w + .0055, R - .048}}, 56, 0.2, 1.3); // sidewall flash
 		m.lathe(Mat::Accent, {}, {{w + .0050, R - .062}, {w + .0055, R - .048}}, 56, 0.2 + kPi, 1.3 + kPi);
 		// Rim lip and barrel (inside faces).
@@ -465,6 +561,33 @@ public:
 		return t.info.theme == Theme::NeonCoast ? Mat::Sidewalk : t.info.theme == Theme::Desert ? Mat::Sand : Mat::Grass;
 	}
 
+	bool openCountry() const { return t.info.theme != Theme::NeonCoast; }
+	bool nearStart(double s, double before = 250, double after = 180) const { return s > t.length - before || s < after; }
+	bool tyreWall(int i, int s) const { const double k = t.at(i).curvature; return std::fabs(k) > 0.007 && s * k < 0; }
+	/** Steel guardrail replaces the concrete wall on open country roads. */
+	bool guardrail(int i, int s) const { return openCountry() && !nearStart(t.at(i).s) && !tyreWall(i, s) && !tyreWall(i + 1, s); }
+	/** Smooth 0..1 noise along and across the ground, for dirt and wear. */
+	static double patchy(double x, double y)
+	{
+		return .5 + .22 * std::sin(x * .71 + 1.7 * std::sin(y * .43)) + .18 * std::sin(y * 1.13 + 1.3 * std::sin(x * .57)) + .10 * std::sin(x * 2.9 + y * 2.3);
+	}
+
+	/** Solid wall behind the guardrails. Collision only: never drawn. */
+	Mesh wallChunk(int from, int to) const
+	{
+		Mesh m;
+		const double B = t.barrier();
+		for (int s = -1; s <= 1; s += 2)
+			for (int i = from; i < to; ++i)
+			{
+				if (!guardrail(i, s)) continue;
+				const Vec3 a = at(i, s * (B + .25), .4), b = at(i + 1, s * (B + .25), .4), f = (b - a).norm(), r = Vec3(0, 0, 1).cross(f).norm();
+				m.box(Mat::Concrete, (a + b) * .5, f, r, f.cross(r), {(b - a).len() * .5 + .05, .25, .8});
+			}
+		m.finish();
+		return m;
+	}
+
 	/** Drivable surfaces and barriers: these get collision. */
 	Mesh roadChunk(int from, int to) const
 	{
@@ -502,11 +625,18 @@ public:
 				for (int k = 0; k < 3; ++k)
 					s > 0 ? m.quad(km, p[0][k], p[1][k], p[1][k + 1], p[0][k + 1]) : m.quad(km, p[0][k + 1], p[1][k + 1], p[1][k], p[0][k]);
 				const double d = B + 3.0;
-				s > 0 ? m.quad(vm, at(i, c), at(i + 1, c), at(i + 1, d), at(i, d)) : m.quad(vm, at(i, -d), at(i + 1, -d), at(i + 1, -c), at(i, -c));
+				const double mid = std::max(c + .6, B - 2.2);
+				const double cut[] = {c, std::min(c + .35, lerpd(c, mid, .15)), std::min(c + 1.0, lerpd(c, mid, .4)), std::min(c + 2.4, lerpd(c, mid, .7)), mid, std::max(mid + .1, B - .7), d};
+				for (int k = 0; k < 6; ++k)
+				{
+					const double u = cut[k], v = cut[k + 1];
+					s > 0 ? m.quad(vm, at(i, u), at(i + 1, u), at(i + 1, v), at(i, v)) : m.quad(vm, at(i, -v), at(i + 1, -v), at(i + 1, -u), at(i, -u));
+				}
 			}
 			// Concrete base wall, 0.5 m thick so fast cars cannot tunnel through.
 			for (int i = from; i < to; ++i)
 			{
+				if (guardrail(i, s)) continue; // see detailChunk and wallChunk
 				const double a = B * s, b = (B + 0.5) * s, h = 0.95;
 				const Vec3 a0 = at(i, a, -.3), a1 = at(i + 1, a, -.3), A0 = at(i, a, h), A1 = at(i + 1, a, h);
 				const Vec3 b0 = at(i, b, -.3), b1 = at(i + 1, b, -.3), B0 = at(i, b, h), B1 = at(i + 1, b, h);
@@ -514,8 +644,68 @@ public:
 				else { m.quad(Mat::Concrete, a0, a1, A1, A0); m.quad(Mat::Concrete, b1, b0, B0, B1); m.quad(Mat::Concrete, A0, A1, B1, B0); std::swap(m[Mat::Concrete].idx[m[Mat::Concrete].idx.size() - 5], m[Mat::Concrete].idx[m[Mat::Concrete].idx.size() - 4]); std::swap(m[Mat::Concrete].idx[m[Mat::Concrete].idx.size() - 2], m[Mat::Concrete].idx[m[Mat::Concrete].idx.size() - 1]); }
 			}
 		}
+		// Bare earth where grass meets tarmac and rail; grime on kerbs. Materials blend by this.
+		for (Mat k : {Mat::Grass, Mat::Sand, Mat::Sidewalk, Mat::Gravel, Mat::KerbRed, Mat::WhiteLine})
+		{
+			MeshPart& p = m[k];
+			if (k == Mat::Grass || k == Mat::Sand || openCountry())
+				for (const Vec3& q : p.v)
+				{
+					const double a = std::fabs(t.sample(q.x, q.y, from).lateral), n = patchy(q.x, q.y);
+					p.shade.push_back(saturate(std::exp(-std::max(0.0, a - W) / 1.1) * (.55 + .9 * n) + std::exp(-std::fabs(a - B) / .8) * .8 * n + .5 * saturate(n - .72) * 3));
+				}
+		}
 		m.finish();
 		return m;
+	}
+
+	/** A flat ribbon on the road: s along, lateral and half-width given by functions of 0..1. */
+	void ribbon(Mesh& m, Mat k, double s0, double s1, int n, const std::function<double(double)>& lat, const std::function<double(double)>& half, double lift) const
+	{
+		MeshPart& p = m[k];
+		const int base = int(p.v.size());
+		for (int i = 0; i <= n; ++i)
+		{
+			const double u = double(i) / n, s = lerpd(s0, s1, u);
+			Vec3 up;
+			const Vec3 a = t.pointAt(s, lat(u) - half(u), nullptr, &up), b = t.pointAt(s, lat(u) + half(u));
+			p.add(a + up * lift, 0, s); p.add(b + up * lift, 1, s);
+		}
+		for (int i = 0; i < n; ++i) { const int q = base + 2 * i; p.tri(q, q + 2, q + 1); p.tri(q + 1, q + 2, q + 3); }
+	}
+
+	/** Age, kept sparse: sealed cracks, a few resurfaced patches, braking marks. */
+	void roadWear(Mesh& m, int from, int to) const
+	{
+		Rng g(uint32_t(from * 7919 + 13));
+		const double W = t.halfWidth, s0 = t.at(from).s, len = (to - from) * t.step;
+		for (int k = 0; k < int(len / 26); ++k)
+		{
+			const double s = s0 + g.range(0, len), a = g.range(0, 6), w = g.range(.011, .022);
+			if (g.next01() < .55) // across, wandering
+			{
+				const double y0 = g.range(-W + .4, 0), y1 = y0 + g.range(2.0, W), skew = g.range(-.8, .8);
+				MeshPart& p = m[Mat::Tar];
+				const int base = int(p.v.size()), n = 14;
+				for (int i = 0; i <= n; ++i)
+				{
+					const double u = double(i) / n, q = s + skew * u + .16 * std::sin(u * 9 + a) + .07 * std::sin(u * 23 + a), y = lerpd(y0, std::min(y1, W - .4), u), e = w * (1 - .7 * std::fabs(2 * u - 1));
+					p.add(t.pointAt(q - e, y) + Vec3(0, 0, .009), 0, u); p.add(t.pointAt(q + e, y) + Vec3(0, 0, .009), 1, u);
+				}
+				for (int i = 0; i < n; ++i) { const int q = base + 2 * i; p.tri(q, q + 1, q + 2); p.tri(q + 1, q + 3, q + 2); }
+			}
+			else
+			{
+				const double y = g.range(-W + .8, W - .8);
+				ribbon(m, Mat::Tar, s, s + g.range(4, 11), 18, [=](double u) { return y + .12 * std::sin(u * 8 + a) + .05 * std::sin(u * 27 + a); }, [=](double u) { return w * (1 - .7 * std::fabs(2 * u - 1)); }, .009);
+			}
+		}
+		if (g.next01() < .5) // one repair in roughly every 240 m
+		{
+			const double s = s0 + g.range(5, std::max(6.0, len - 14)), L = g.range(3, 9), y = g.range(-W + 1.6, W - 1.6), h = g.range(.6, 1.3);
+			ribbon(m, Mat::Tar, s - .03, s + L + .03, 6, [=](double) { return y; }, [=](double) { return h + .03; }, .006);
+			ribbon(m, Mat::Patch, s, s + L, 6, [=](double) { return y; }, [=](double) { return h; }, .009);
+		}
 	}
 
 	/** Paint, fences, tyre walls, braking boards: no collision needed. */
@@ -524,6 +714,7 @@ public:
 		Mesh m;
 		const double W = t.halfWidth, B = t.barrier();
 		const Vec3 Z(0, 0, 1);
+		roadWear(m, from, to);
 		for (int s = -1; s <= 1; s += 2)
 		{
 			const double a = s > 0 ? W - .22 : -W + .10;
@@ -539,7 +730,33 @@ public:
 					for (int k = 0; k < 3; ++k)
 						m.box((i / 3) % 2 ? Mat::TyreWall : Mat::WhiteLine, at(i, s * (B - .45), .18 + .34 * k), f, r, Z, {t.step * .5, .32, .155});
 				}
-				if (i % 2 == 0) // catch fence
+				if (guardrail(i, s))
+				{
+					// Pressed W-beam on posts, drawn from both sides.
+					static const double prof[7][2] = {{0, .74}, {-.055, .70}, {-.055, .65}, {.0, .585}, {-.055, .52}, {-.055, .47}, {0, .43}};
+					for (int face = 0; face < 2; ++face)
+						m.grid(2, 7, [&](double e, double j) { const double* q = prof[int(j)]; return at(i + int(e), s * (B + q[0]), q[1]); }, [](const Vec3&) { return Mat::Steel; }, face == 1);
+					if (i % 2 == 0) m.box(Mat::Steel, at(i, s * (B + .09), .22), f, r, Z, {.05, .06, .50});
+					if (i % 12 == 0) // marker posts with reflectors
+					{
+						const Vec3 q = at(i, s * (B - .55), 0);
+						m.box(Mat::WhiteLine, q + Z * .42, f, r, Z, {.035, .055, .48});
+						m.box(Mat::Rubber, q + Z * .76, f, r, Z, {.037, .057, .07});
+						m.box(s > 0 ? Mat::KerbRed : Mat::BoardYellow, q + Z * .76, f, r, Z, {.040, .030, .045});
+					}
+				}
+				if (outside && i % 5 == 0 && std::fabs(n.curvature) > .010 && openCountry()) // corner chevrons
+				{
+					const Vec3 q = at(i, s * (B + 1.1), 1.75);
+					m.box(Mat::Steel, q - Z * .9, f, r, Z, {.03, .03, 1.1});
+					m.box(Mat::WhiteLine, q, f, r, Z, {.015, .52, .42});
+					for (int k = -1; k <= 1; k += 2)
+					{
+						const Vec3 az = (Z * k + r * double(s) * .75).norm(), ay = az.cross(f).norm();
+						m.box(Mat::KerbRed, q - f * .018 - r * (s * -.02) + Z * (.17 * k), f, ay, az, {.004, .10, .25});
+					}
+				}
+				if (i % 2 == 0 && !guardrail(i, s)) // catch fence
 				{
 					m.box(Mat::Steel, at(i, s * (B + .3), 2.2), f, r, Z, {.035, .035, 1.35});
 					for (int k = 0; k < 5; ++k)
@@ -688,7 +905,7 @@ public:
 		{
 		case Theme::NeonCoast: return city(seed);
 		case Theme::Desert: return desert(seed);
-		default: return woods(1800, seed);
+		default: return country(seed);
 		}
 	}
 
@@ -730,6 +947,13 @@ public:
 			for (int s = -1; s <= 1; s += 2)
 			{
 				if (t.isGravel(i, s)) continue;
+				if (guardrail(i, s))
+					for (int k = 0; k < (dry ? 1 : 3); ++k) // long grass behind the rail
+					{
+						const Vec3 p = at(i, s * (t.barrier() + .35 + 7 * g.next01() * g.next01())) + (at(i + 1, 0) - at(i, 0)) * g.next01();
+						const TrackPoint q = t.sample(p.x, p.y);
+						if (std::fabs(q.lateral) > t.barrier() + .2) out.push_back({Vec3(p.x, p.y, q.height), g.range(0, 2 * kPi), g.range(.32, .62) * (dry ? .7 : 1), i});
+					}
 				const int n = dry ? (g.next01() < .35 ? 1 : 0) : 9;
 				for (int k = 0; k < n; ++k)
 				{
@@ -752,25 +976,248 @@ public:
 		return out;
 	}
 
-	/** Conifers and broadleaf trees, clustered into woods, kept clear of the buildings. */
-	Mesh woods(int count, uint32_t seed) const
+	static constexpr int kPlantKinds = 8; // 0-2 broadleaf, 3-5 conifer, 6-7 shrub
+	struct Plant { Placement at; int kind; };
+
+	/** One plant, 1 unit = 1 m at scale 1. Leaves are textured cards lit as one rounded crown. */
+	static Mesh plant(int kind, bool far = false)
 	{
-		Mesh m; Rng g(seed);
-		double x0, y0, x1, y1; bounds(230, x0, y0, x1, y1);
-		for (int placed = 0, tries = 0; placed < count && tries < count * 60; ++tries)
+		Mesh m; Rng g(uint32_t(kind * 131 + 17));
+		const Vec3 Z(0, 0, 1);
+		auto limb = [&](const Vec3& a, const Vec3& b, double r0, double r1) {
+			MeshPart& p = m[Mat::Bark];
+			const Vec3 az = (b - a).norm(), ax = (std::fabs(az.z) > .8 ? Vec3(1, 0, 0) : Z).cross(az).norm(), ay = az.cross(ax);
+			const int base = int(p.v.size()), n = 6;
+			for (int j = 0; j <= n; ++j)
+			{
+				const double q = 2 * kPi * j / n; const Vec3 d = ax * std::cos(q) + ay * std::sin(q);
+				p.add(a + d * r0, j / 3.0, 0); p.add(b + d * r1, j / 3.0, (b - a).len());
+			}
+			for (int j = 0; j < n; ++j) { const int q = base + 2 * j; p.tri(q, q + 2, q + 1); p.tri(q + 1, q + 2, q + 3); }
+		};
+		auto card = [&](Mat k, const Vec3& root, const Vec3& right, const Vec3& up, const Vec3& crown, double dark) {
+			MeshPart& p = m[k];
+			const int i = p.add(root - right, 0, 1);
+			p.add(root + right, 1, 1); p.add(root + right + up, 1, 0); p.add(root - right + up, 0, 0);
+			p.tri(i, i + 1, i + 2); p.tri(i, i + 2, i + 3);
+			for (int j = 0; j < 4; ++j) { p.n.push_back((p.v[size_t(i + j)] - crown + Z * .5).norm()); p.shade.push_back(dark); }
+		};
+		if (kind >= 3 && kind < 6)
+		{
+			const double h = 13 + 2.0 * (kind - 3), r = 2.5 + .45 * (kind - 3);
+			limb(Vec3(), Z * (h * .97), .20, .03);
+			const int levels = far ? 9 : 19;
+			for (int l = 0; l < levels; ++l)
+			{
+				const double u = (l + .3) / levels, z = h * (.10 + .88 * u), len = r * std::pow(1 - u, .75) + .35;
+				const int n = far ? 5 : 8;
+				for (int k = 0; k < n; ++k)
+				{
+					const double a = 2 * kPi * (k + .5 * (l & 1)) / n + g.range(-.25, .25), L = len * g.range(.78, 1.15);
+					const Vec3 d(std::cos(a), std::sin(a), 0), side(-d.y, d.x, 0);
+					const Vec3 out = (d + Z * g.range(-.42, -.12) + Z * (.35 * u)).norm();
+					const Vec3 tilt = (side + Z * g.range(-.5, .5)).norm();
+					card(Mat::Needle, Z * z, tilt * (L * (far ? .55 : .42)), out * L, Z * (z - 1.2), .45 * (1 - u));
+				}
+			}
+			card(Mat::Needle, Z * (h * .90), Vec3(.35, 0, 0), Z * (h * .12), Z * (h * .8), 0);
+			card(Mat::Needle, Z * (h * .90), Vec3(0, .35, 0), Z * (h * .12), Z * (h * .8), 0);
+		}
+		else
+		{
+			const bool shrub = kind >= 6;
+			const double h = shrub ? 1.7 + .5 * (kind - 6) : 10.5 + 1.6 * kind, R = shrub ? 1.25 : 3.3 + .5 * kind;
+			const Vec3 fork(g.range(-.3, .3), g.range(-.3, .3), h * .34), crown(0, 0, h * (shrub ? .45 : .64));
+			if (!shrub) { limb(Vec3(0, 0, -.4), Vec3(0, 0, .5), .46, .30); limb(Vec3(0, 0, .5), fork, .30, .23); }
+			const int lobes = shrub ? 4 : 8;
+			for (int b = 0; b < lobes; ++b)
+			{
+				const double a = 2 * kPi * b / (lobes - 1) + g.range(-.3, .3), o = b == lobes - 1 ? 0 : R * g.range(.45, .66);
+				const Vec3 c(std::cos(a) * o, std::sin(a) * o, b == lobes - 1 ? h * .82 : crown.z + h * g.range(-.16, .13));
+				if (!shrub) limb(fork, c, .15, .04);
+				const double rr = R * g.range(.42, .58);
+				const int cards = far ? 9 : shrub ? 24 : 40;
+				for (int k = 0; k < cards; ++k)
+				{
+					// Even spread over a flattened ball, leaning outward.
+					const double cz = 1 - 2 * (k + .5) / cards, q = k * 2.39996 + b, sr = std::sqrt(1 - cz * cz);
+					const Vec3 d(sr * std::cos(q), sr * std::sin(q), cz);
+					const double depth = g.range(.62, 1.05), size = (shrub ? .42 : .86) * g.range(.8, 1.25) * (far ? 2.0 : 1);
+					const Vec3 at0 = c + Vec3(d.x * rr, d.y * rr, d.z * rr * .8) * depth;
+					const Vec3 up = (d * .7 + Vec3(g.range(-1, 1), g.range(-1, 1), g.range(-.2, 1))).norm();
+					const Vec3 rt = up.cross(Vec3(g.range(-1, 1), g.range(-1, 1), g.range(-1, 1)).norm()).norm();
+					const double low = saturate((crown.z + h * .1 - at0.z) / (h * .45));
+					card(Mat::Leaf, at0 - up * size, rt * size, up * (2 * size), crown - Z * (h * .1), saturate(.55 * low + .7 * (1 - depth)));
+				}
+			}
+		}
+		m.finish();
+		return m;
+	}
+
+	/** Woods in clumps with shrubs at their edges, and a few single trees by the road. */
+	std::vector<Plant> plants(uint32_t seed) const
+	{
+		std::vector<Plant> out;
+		if (!openCountry()) return out;
+		Rng g(seed);
+		const bool dry = t.info.theme == Theme::Desert;
+		double x0, y0, x1, y1; bounds(dry ? 200 : 330, x0, y0, x1, y1);
+		std::map<std::pair<int, int>, char> taken; // spacing on a 3.5 m grid
+		const int want = dry ? 900 : 3200;
+		for (int tries = 0; int(out.size()) < want && tries < want * 40; ++tries)
 		{
 			const double x = g.range(x0, x1), y = g.range(y0, y1);
 			const double wood = std::sin(x * .013 + 2) * std::sin(y * .015 + 1) + .35 * std::sin(x * .041) * std::cos(y * .037);
-			if (wood < g.range(-.25, .5)) continue;
+			const double pick = g.next01();
+			const bool shrub = dry || wood < .22;
+			if (!dry && (wood < -.12 ? pick > .035 : wood < .22 ? pick > .5 : false)) continue;
 			const TrackPoint q = t.sample(x, y);
 			const double a = std::fabs(q.lateral);
-			if (a < t.barrier() + 9) continue;
-			if ((q.s > t.length - 240 || q.s < 170) && a < t.barrier() + 40) continue;
-			const Vec3 base(x, y, q.height - .3);
-			const double h = g.range(7, 15);
-			++placed;
-			if (g.next01() < .55) conifer(m, base, h, g); else broadleaf(m, base, h * .8, g);
+			if (a < t.barrier() + (shrub ? 3.5 : 7)) continue;
+			if (nearStart(q.s, 290, 200) && a < t.barrier() + 42) continue;
+			char& cell = taken[{int(std::floor(x / 3.5)), int(std::floor(y / 3.5))}];
+			if (cell) continue;
+			cell = 1;
+			const bool lone = !dry && wood < -.12;
+			const int kind = shrub && !lone ? 6 + int(g.next01() * 2) : (!lone && std::sin(x * .021 + 4) + std::sin(y * .017) > g.range(-.5, .7)) ? 3 + int(g.next01() * 3) : int(g.next01() * 3);
+			out.push_back({{Vec3(x, y, q.height - .12), g.range(0, 2 * kPi), kind >= 6 ? g.range(.6, 1.25) * (dry ? .6 : 1) : g.range(.72, 1.2), q.index}, kind});
 		}
+		return out;
+	}
+
+	/** Weathered boulder, a third of it below ground. */
+	static void boulder(Mesh& m, const Vec3& b, double r, Rng& g)
+	{
+		MeshPart& p = m[Mat::Rock];
+		const size_t from = p.v.size();
+		const double yaw = g.range(0, 6), sx = g.range(.9, 1.4), sy = g.range(.7, 1.0), sz = g.range(.55, .8), a = g.range(0, 9);
+		m.ellipsoid(Mat::Rock, Vec3(), {1, 1, 1}, 18);
+		Vec3 cut[7];
+		for (Vec3& c : cut) c = Vec3(g.range(-1, 1), g.range(-1, 1), g.range(-.3, 1)).norm();
+		for (size_t i = from; i < p.v.size(); ++i)
+		{
+			Vec3 v = p.v[i];
+			for (const Vec3& c : cut) { const double d = v.dot(c) - .74; if (d > 0) v += c * (-.88 * d); } // broken faces
+			v = v * (1 + .045 * std::sin(v.x * 7 + a) * std::sin(v.y * 6) + .03 * std::sin(v.z * 13 + a));
+			v = Vec3(v.x * sx, v.y * sy, v.z * sz) * r;
+			p.v[i] = b + Vec3(v.x * std::cos(yaw) - v.y * std::sin(yaw), v.x * std::sin(yaw) + v.y * std::cos(yaw), v.z + r * .12);
+		}
+	}
+
+	/** Power line following the road; skips spans that would cross it. */
+	void powerLine(Mesh& m, double side) const
+	{
+		const Vec3 Z(0, 0, 1);
+		Vec3 last[3]; bool have = false;
+		for (double s = 210; s < t.length - 280; s += 42)
+		{
+			Vec3 f; Vec3 b = t.pointAt(s, side, &f);
+			const TrackPoint q = t.sample(b.x, b.y);
+			f.z = 0; f = f.norm(); const Vec3 r = Z.cross(f);
+			b.z = q.height;
+			if (std::fabs(q.lateral) < t.barrier() + 4) { have = false; continue; }
+			m.box(Mat::Wood, b + Z * 4.0, f, r, Z, {.13, .13, 4.6});
+			m.box(Mat::Wood, b + Z * 7.9, f, r, Z, {.06, 1.15, .07});
+			Vec3 now[3];
+			for (int k = 0; k < 3; ++k)
+			{
+				now[k] = b + r * (k - 1.0) + Z * 8.17;
+				m.box(Mat::Concrete, now[k] - Z * .09, f, r, Z, {.035, .035, .10});
+			}
+			const Vec3 mid = (now[1] + last[1]) * .5;
+			if (have && std::fabs(t.sample(mid.x, mid.y).lateral) > t.barrier() + 1)
+				for (int k = 0; k < 3; ++k)
+					for (int e = 0; e < 8; ++e)
+					{
+						auto sag = [&](double u) { return last[k] + (now[k] - last[k]) * u - Z * (4 * .75 * u * (1 - u)); };
+						const Vec3 a = sag(e / 8.0), c = sag((e + 1) / 8.0), d = (c - a).norm(), w = Z.cross(d).norm();
+						m.box(Mat::Rubber, (a + c) * .5, d, w, d.cross(w), {(c - a).len() * .5, .014, .014});
+					}
+			for (int k = 0; k < 3; ++k) last[k] = now[k];
+			have = true;
+		}
+	}
+
+	/** Far ridgelines, so the world does not stop at the last tree. */
+	void horizon(Mesh& m, double height) const
+	{
+		double x0, y0, x1, y1; bounds(380, x0, y0, x1, y1);
+		const Vec3 c((x0 + x1) * .5, (y0 + y1) * .5, 0);
+		const double ax = (x1 - x0) * .5, ay = (y1 - y0) * .5;
+		m.grid(181, 9, [&](double i, double j) {
+			const double a = 2 * kPi * i / 180, u = j / 8, k = 1.28 + 2.0 * u; // starts under the terrain's corners
+			const double ridge = .55 + .22 * std::sin(a * 5 + 1) + .16 * std::sin(a * 11 + 4 * u) + .09 * std::sin(a * 23 + 7 * u);
+			return Vec3(c.x + std::cos(a) * ax * k * 1.1, c.y + std::sin(a) * ay * k * 1.1, -6 + height * ridge * smooth01(u * 1.35));
+		}, [](const Vec3&) { return Mat::Hill; }, false);
+	}
+
+	/** Rail fences, power line, barns and rocks for the countryside. */
+	Mesh country(uint32_t seed) const
+	{
+		Mesh m; Rng g(seed);
+		const Vec3 X(1, 0, 0), Y(0, 1, 0), Z(0, 0, 1);
+		powerLine(m, -(t.barrier() + 8.5));
+		for (int s = -1; s <= 1; s += 2) // paddock fences, in broken runs
+		{
+			Vec3 last; bool have = false;
+			for (int i = 0; i < t.count(); i += 2)
+			{
+				const Vec3 p0 = at(i, s * (t.barrier() + 5.2));
+				const TrackPoint q = t.sample(p0.x, p0.y);
+				const bool on = std::sin(i * .021 + s) > -.35 && !nearStart(t.at(i).s, 290, 200) && std::fabs(q.lateral) > t.barrier() + 4.4;
+				const Vec3 p(p0.x, p0.y, q.height);
+				if (on) m.box(Mat::Wood, p + Z * .5, {.055, .055, .72});
+				if (on && have && (p - last).len() < 7)
+					for (double h : {.52, .98})
+					{
+						const Vec3 d = (p - last).norm(), w = Z.cross(d).norm();
+						m.box(Mat::Wood, (p + last) * .5 + Z * h, d, w, d.cross(w), {(p - last).len() * .5, .022, .055});
+					}
+				last = p; have = on;
+			}
+		}
+		double x0, y0, x1, y1; bounds(160, x0, y0, x1, y1);
+		for (int k = 0, tries = 0; k < 7 && tries < 900; ++tries) // farm buildings on level ground
+		{
+			const double x = g.range(x0, x1), y = g.range(y0, y1), yaw = g.range(0, kPi);
+			const TrackPoint q = t.sample(x, y);
+			const double a = std::fabs(q.lateral);
+			if (a < t.barrier() + 26 || a > 130 || nearStart(q.s, 330, 260)) continue;
+			double lo = 1e9, hi = -1e9;
+			for (double u : {-10.0, 10.0}) for (double v : {-7.0, 7.0}) { const double h = t.sample(x + u, y + v).height; lo = std::min(lo, h); hi = std::max(hi, h); }
+			if (hi - lo > 2.4) continue;
+			const Vec3 f(std::cos(yaw), std::sin(yaw), 0), r(-f.y, f.x, 0), b(x, y, lo);
+			const double L = g.range(7, 10), D = g.range(4, 5.4), H = g.range(3.2, 4.4), rise = D * .62;
+			m.box(Mat::Concrete, b + Z * ((hi - lo) * .5), f, r, Z, {L + .1, D + .1, (hi - lo) * .5 + .5});
+			const Vec3 w = b + Z * (hi - lo);
+			m.box(Mat::Wood, w + Z * (H * .5), f, r, Z, {L, D, H * .5});
+			for (int e = -1; e <= 1; e += 2)
+			{
+				const Vec3 ay = (r * double(e) - Z * .62).norm(), n = f.cross(ay) * double(e);
+				m.box(Mat::Steel, w + r * (e * D * .53) + Z * (H + rise * .47), f, ay, f.cross(ay), {L + .5, D * .64, .05});
+				(void)n;
+				const Vec3 c = w + f * (e * L), p0 = c - r * D + Z * H, p1 = c + r * D + Z * H, p2 = c + Z * (H + rise);
+				MeshPart& p = m[Mat::Wood]; const int i = p.add(p0, 0, 0); p.add(p1, 1, 0); p.add(p2, .5, 1); e > 0 ? p.tri(i, i + 1, i + 2) : p.tri(i, i + 2, i + 1);
+			}
+			m.box(Mat::Bark, w + f * (L + .03) + Z * (H * .42), f, r, Z, {.04, D * .42, H * .42});
+			for (int e = -1; e <= 1; ++e) m.box(Mat::Window, w + r * (D + .02) + f * (e * L * .55) + Z * (H * .58), f, r, Z, {.6, .04, .5});
+			++k;
+		}
+		for (int k = 0; k < 420; ++k) // rocks in groups, off the mown strip
+		{
+			const int i = int(g.range(0, t.count())), n = 1 + int(g.next01() * 4);
+			const double side = g.next01() < .5 ? -1 : 1, off = t.barrier() + g.range(2.5, 34);
+			if (nearStart(t.at(i).s, 300, 210)) continue;
+			for (int e = 0; e < n; ++e)
+			{
+				const Vec3 c = at(i, side * off) + Vec3(g.range(-2, 2), g.range(-2, 2), 0) * double(e);
+				const TrackPoint q = t.sample(c.x, c.y);
+				if (std::fabs(q.lateral) < t.barrier() + 2) continue;
+				boulder(m, Vec3(c.x, c.y, q.height), g.range(.25, .7) * (e ? .7 : 1.5), g);
+			}
+		}
+		horizon(m, 210);
 		m.finish();
 		return m;
 	}
@@ -868,14 +1315,11 @@ public:
 			}
 			else if (pick < .80) // boulders
 			{
-				const double r = g.range(.5, 2.6);
-				MeshPart& p = m[Mat::Rock];
-				const size_t from = p.v.size();
-				m.ellipsoid(Mat::Rock, b + Z * (r * .2), {r, r * g.range(.7, 1.2), r * g.range(.5, .8)}, 8);
-				for (size_t i = from; i < p.v.size(); ++i) p.v[i] += Vec3(std::sin(p.v[i].y * 3), std::sin(p.v[i].z * 4), std::sin(p.v[i].x * 3)) * (.12 * r);
+				boulder(m, b, g.range(.4, 2.2), g);
 			}
-			else m.ellipsoid(Mat::Foliage, b + Z * .25, {g.range(.5, 1.1), g.range(.5, 1.1), .5}, 6); // scrub
 		}
+		powerLine(m, t.barrier() + 9);
+		horizon(m, 260);
 		m.finish();
 		return m;
 	}
@@ -978,64 +1422,6 @@ private:
 					if (face) { l.tri(q, q + 1, q + 3); l.tri(q + 1, q + 4, q + 3); }
 					else { l.tri(q, q + 3, q + 1); l.tri(q + 1, q + 3, q + 4); }
 				}
-			}
-		}
-	}
-	static void trunk(Mesh& m, const Vec3& b, double h, double r)
-	{
-		MeshPart& p = m[Mat::Bark];
-		const int i0 = int(p.v.size());
-		for (int k = 0; k <= 5; ++k)
-		{
-			const double a = 2 * kPi * k / 5;
-			const Vec3 d(std::cos(a), std::sin(a), 0);
-			p.add(b + d * r, k, 0); p.add(b + d * (r * .6) + Vec3(0, 0, h), k, h);
-		}
-		for (int k = 0; k < 5; ++k) { const int i = i0 + 2 * k; p.tri(i, i + 2, i + 1); p.tri(i + 1, i + 2, i + 3); }
-	}
-	static void conifer(Mesh& m, const Vec3& b, double h, Rng& g)
-	{
-		trunk(m, b, h * .5, .02 * h);
-		MeshPart& p = m[Mat::Foliage];
-		const int layers = 6, seg = 11;
-		for (int l = 0; l < layers; ++l)
-		{
-			const double u = l / double(layers);
-			const double z0 = h * (.13 + .80 * u), z1 = z0 + h * .30 * (1 - .35 * u), r = h * .23 * std::pow(1 - u, .8) + .15;
-			const int top = p.add(b + Vec3(0, 0, std::min(z1, h)), .5, 1);
-			const int hub = p.add(b + Vec3(0, 0, z0 + .10 * h * (1 - u)), .5, 0);
-			for (int k = 0; k < seg; ++k)
-			{
-				const double a = 2 * kPi * (k + .5 * l) / seg, rr = r * g.range(.68, 1.12);
-				p.add(b + Vec3(std::cos(a) * rr, std::sin(a) * rr, z0 + g.range(-.03, .03) * h), k, 0);
-			}
-			for (int k = 0; k < seg; ++k)
-			{
-				const int c = hub + 1 + k, d = hub + 1 + (k + 1) % seg;
-				p.tri(top, c, d); p.tri(hub, d, c);
-			}
-		}
-	}
-	static void broadleaf(Mesh& m, const Vec3& b, double h, Rng& g)
-	{
-		trunk(m, b, h * .55, .028 * h);
-		MeshPart& p = m[Mat::Foliage];
-		for (int k = 0; k < 5; ++k)
-		{
-			const double a = 2 * kPi * k / 4;
-			const double o = k == 4 ? 0 : h * .20;
-			const Vec3 c = b + Vec3(std::cos(a) * o, std::sin(a) * o, h * (k == 4 ? .82 : g.range(.52, .68)));
-			const double r = h * g.range(.20, .27);
-			const int rows = 5, seg = 8, i0 = int(p.v.size());
-			for (int i = 0; i <= rows; ++i) for (int j = 0; j < seg; ++j)
-			{
-				const double t0 = kPi * i / rows, an = 2 * kPi * (j + .5 * (i & 1)) / seg, rr = r * g.range(.82, 1.16);
-				p.add(c + Vec3(std::sin(t0) * std::cos(an) * rr, std::sin(t0) * std::sin(an) * rr, std::cos(t0) * rr * .85), j, i);
-			}
-			for (int i = 0; i < rows; ++i) for (int j = 0; j < seg; ++j)
-			{
-				const int q = i0 + i * seg + j, q1 = i0 + i * seg + (j + 1) % seg;
-				p.tri(q, q + seg, q1); p.tri(q1, q + seg, q1 + seg);
 			}
 		}
 	}

@@ -10,7 +10,7 @@
 
 ## Hardware
 
-Lumen, virtual shadow maps and Nanite need DirectX 12 and Shader Model 6. If it runs slowly, lower *Settings > Engine Scalability Settings*, or set `r.RayTracing=False` in `Config/DefaultEngine.ini`.
+Needs DirectX 12 and Shader Model 6. The *Balanced* graphics preset is meant for an RTX 5050 at 1080p. See [[Graphics and performance]].
 
 ## Controls
 

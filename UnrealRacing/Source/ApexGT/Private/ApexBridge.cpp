@@ -27,7 +27,7 @@ namespace
 		{TEXT("M_Paint"), TEXT("E0341F"), 0.28f, 0.45f, nullptr, 0},       // Paint
 		{TEXT("M_Paint"), TEXT("F2F2F2"), 0.30f, 0.10f, nullptr, 0},       // Accent
 		{TEXT("M_Surface"), TEXT("0C0D0F"), 0.42f, 0.10f, nullptr, 0},     // Carbon
-		{TEXT("M_Paint"), TEXT("06080A"), 0.04f, 0.00f, nullptr, 0},       // Glass
+		{TEXT("M_Glass"), TEXT("06080A"), 0.04f, 0.00f, nullptr, 0},       // Glass
 		{TEXT("M_Surface"), TEXT("FFFFFF"), 0.10f, 0.00f, TEXT("FFF3D8"), 60}, // HeadLight
 		{TEXT("M_Surface"), TEXT("550404"), 0.20f, 0.00f, TEXT("FF1208"), 12}, // TailLight
 		{TEXT("M_Surface"), TEXT("A9ADB3"), 0.24f, 1.00f, nullptr, 0},     // Rim
@@ -35,8 +35,8 @@ namespace
 		{TEXT("M_Surface"), TEXT("6E6A66"), 0.35f, 1.00f, nullptr, 0},     // Disc
 		{TEXT("M_Paint"), TEXT("E0B000"), 0.35f, 0.00f, nullptr, 0},       // Caliper
 		{TEXT("M_Asphalt"), TEXT("FFFFFF"), 0.90f, 0.00f, nullptr, 0},     // Asphalt
-		{TEXT("M_Surface"), TEXT("D8D8D4"), 0.65f, 0.00f, nullptr, 0},     // WhiteLine
-		{TEXT("M_Surface"), TEXT("A01510"), 0.60f, 0.00f, nullptr, 0},     // KerbRed
+		{TEXT("M_RoadPaint"), TEXT("D8D8D4"), 0.65f, 0.00f, nullptr, 0},     // WhiteLine
+		{TEXT("M_RoadPaint"), TEXT("A01510"), 0.60f, 0.00f, nullptr, 0},     // KerbRed
 		{TEXT("M_Grass"), TEXT("FFFFFF"), 0.95f, 0.00f, nullptr, 0},       // Grass
 		{TEXT("M_Sand"), TEXT("C9BDA8"), 0.98f, 0.00f, nullptr, 0},        // Gravel
 		{TEXT("M_Concrete"), TEXT("FFFFFF"), 0.88f, 0.00f, nullptr, 0},    // Concrete
@@ -61,6 +61,14 @@ namespace
 		{TEXT("M_Surface"), TEXT("443010"), 0.40f, 0.00f, TEXT("FFB868"), 80}, // LampGlow
 		{TEXT("M_Surface"), TEXT("4A3A22"), 0.30f, 0.00f, TEXT("FFB25A"), 5},  // LitWindow
 		{TEXT("M_Surface"), TEXT("4A6B3B"), 0.85f, 0.00f, nullptr, 0},     // Cactus
+		{TEXT("M_Asphalt"), TEXT("B8B8BC"), 0.92f, 0.00f, nullptr, 0},     // Patch
+		{TEXT("M_Surface"), TEXT("121315"), 0.62f, 0.00f, nullptr, 0},     // Tar
+		{TEXT("M_Surface"), TEXT("6B5A45"), 0.98f, 0.00f, nullptr, 0},     // Dirt
+		{TEXT("M_Surface"), TEXT("6D5C4A"), 0.88f, 0.00f, nullptr, 0},     // Wood
+		{TEXT("M_Surface"), TEXT("0D0E10"), 0.82f, 0.00f, nullptr, 0},     // Interior
+		{TEXT("M_Leaf"), TEXT("FFFFFF"), 0.75f, 0.00f, nullptr, 0},        // Leaf
+		{TEXT("M_Needle"), TEXT("FFFFFF"), 0.80f, 0.00f, nullptr, 0},      // Needle
+		{TEXT("M_Surface"), TEXT("5F7462"), 0.98f, 0.00f, nullptr, 0},     // Hill
 	};
 	static_assert(UE_ARRAY_COUNT(Looks) == apex::kMatCount, "Every apex::Mat needs a look");
 
@@ -195,4 +203,21 @@ UStaticMesh* ApexBridge::MakeStaticMesh(UObject* Outer, const apex::Mesh& Source
 	Lods.Add(&Description);
 	Mesh->BuildFromMeshDescriptions(Lods, Params);
 	return Mesh;
+}
+
+FString ApexBridge::SharedPath(const FString& Name) { return FString::Printf(TEXT("/Game/Generated/Meshes/SM_%s"), *Name); }
+
+UStaticMesh* ApexBridge::SharedMesh(UObject* Outer, const FString& Name, TFunctionRef<apex::Mesh()> Source, TArray<apex::Mat>& OutKinds)
+{
+	const FString Path = SharedPath(Name);
+	if (FPackageName::DoesPackageExist(Path))
+	{
+		if (UStaticMesh* Asset = LoadObject<UStaticMesh>(nullptr, *(Path + TEXT(".") + FPackageName::GetShortName(Path))))
+		{
+			OutKinds.Reset();
+			for (const FStaticMaterial& Slot : Asset->GetStaticMaterials()) OutKinds.Add(apex::Mat(FCString::Atoi(*Slot.MaterialSlotName.ToString().RightChop(3))));
+			return Asset;
+		}
+	}
+	return MakeStaticMesh(Outer, Source(), OutKinds);
 }

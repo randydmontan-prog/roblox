@@ -226,7 +226,7 @@ void AApexCar::UpdateVisuals(const apex::CarSlot& Slot, float DeltaSeconds, floa
 		Squeal = FMath::Max(Squeal, apex::saturate((W.tire.saturation - 1.0) / 1.5) * apex::saturate(W.tire.slipSpeed / 6.0));
 		if (W.surface == apex::Surface::Kerb) Rumble = 0.6;
 	}
-	if (TailLight) TailLight->SetScalarParameterValue(TEXT("GlowStrength"), V.input.brake > 0.05 ? 70.f : 12.f);
+	if (TailLight) TailLight->SetScalarParameterValue(TEXT("GlowStrength"), V.input.brake > 0.05 ? 32.f : 8.f);
 
 	Flame->SetVisibility(bNitro);
 	NitroLight->SetIntensity(bNitro ? FMath::FRandRange(6000.f, 11000.f) : 0.f);

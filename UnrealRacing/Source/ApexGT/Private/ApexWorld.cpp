@@ -40,6 +40,7 @@ namespace
 			const int32 To = FMath::Min(I + ChunkNodes, T.count());
 			Visit(FString::Printf(TEXT("Road%03d"), N), M.roadChunk(I, To), true);
 			Visit(FString::Printf(TEXT("Detail%03d"), N), M.detailChunk(I, To), false);
+			Visit(FString::Printf(TEXT("Wall%03d"), N), M.wallChunk(I, To), true); // collision only
 		}
 		Visit(TEXT("Landmarks"), M.landmarks(), false);
 		Visit(TEXT("Scenery"), M.scenery(7), false);
@@ -69,6 +70,7 @@ void AApexWorld::Build(const apex::Track& Track, int32 MapIndex, double Wetness)
 {
 	Materials.Reset();
 	for (int32 K = 0; K < apex::kMatCount; ++K) Materials.Add(MakeMaterial(this, apex::Mat(K), Wetness));
+	if (Track.info.theme != apex::Theme::Desert) Materials[int32(apex::Mat::Rock)]->SetScalarParameterValue(TEXT("Grey"), 1.f);
 
 	// Baked assets bring Nanite and distance fields; without them the same geometry is made live.
 	const bool bBaked = FPackageName::DoesPackageExist(BakedPath(MapIndex, TEXT("Terrain")));
@@ -77,16 +79,20 @@ void AApexWorld::Build(const apex::Track& Track, int32 MapIndex, double Wetness)
 		UE_LOG(LogTemp, Warning, TEXT("Neon Redline: map %d is not baked; using live geometry (no Nanite). See README, 'Bake'."), MapIndex);
 	}
 	ForEachPiece(Track, [&](const FString& Name, const apex::Mesh& Mesh, bool bCollision) {
+		if (Mesh.triangles() == 0) return;
+		const bool bHidden = Name.StartsWith(TEXT("Wall"));
 		const FString Path = BakedPath(MapIndex, Name);
 		UStaticMesh* Asset = bBaked && FPackageName::DoesPackageExist(Path) ? LoadObject<UStaticMesh>(nullptr, *(Path + TEXT(".") + FPackageName::GetShortName(Path))) : nullptr;
 		if (!Asset)
 		{
-			AddPiece(Name, Mesh, bCollision);
+			AddPiece(Name, Mesh, bCollision, bHidden);
 			return;
 		}
 		UStaticMeshComponent* C = AddPart<UStaticMeshComponent>(*Name);
 		C->SetMobility(EComponentMobility::Movable);
 		C->SetStaticMesh(Asset);
+		C->SetVisibility(!bHidden);
+		C->SetCastShadow(!bHidden && !Name.StartsWith(TEXT("Terrain")));
 		C->SetCollisionEnabled(bCollision ? ECollisionEnabled::QueryAndPhysics : ECollisionEnabled::NoCollision);
 		C->SetCollisionResponseToAllChannels(ECR_Block);
 		const TArray<FStaticMaterial>& Slots = Asset->GetStaticMaterials();
@@ -115,13 +121,16 @@ void AApexWorld::Build(const apex::Track& Track, int32 MapIndex, double Wetness)
 		LampPool.Add(L);
 	}
 	BuildSky(Track.info, Wetness);
+	BuildPlants(Track);
 	BuildGrass(Track);
 	BuildEffects();
 }
 
-void AApexWorld::AddPiece(const FString& Name, const apex::Mesh& Mesh, bool bCollision)
+void AApexWorld::AddPiece(const FString& Name, const apex::Mesh& Mesh, bool bCollision, bool bHidden)
 {
 	UProceduralMeshComponent* C = AddPart<UProceduralMeshComponent>(*Name);
+	C->SetVisibility(!bHidden);
+	C->SetCastShadow(!bHidden);
 	C->bUseAsyncCooking = false; // walls must be solid before the lights go out
 	C->SetCollisionEnabled(bCollision ? ECollisionEnabled::QueryAndPhysics : ECollisionEnabled::NoCollision);
 	C->SetCollisionResponseToAllChannels(ECR_Block);
@@ -140,7 +149,7 @@ void AApexWorld::BuildSky(const apex::TrackInfo& Info, double Wetness)
 	Sun->SetLightColor(Rgb(Info.sunColor));
 	Sun->SetAtmosphereSunLight(true);
 	Sun->SetLightSourceAngle(bOvercast ? 6.f : 0.5357f); // the sun's real angular size gives real penumbrae
-	Sun->SetDynamicShadowDistanceMovableLight(30000.f);
+	Sun->SetDynamicShadowDistanceMovableLight(18000.f);
 	Sun->bCastCloudShadows = true;
 	Sun->bCastVolumetricShadow = true;
 	Sun->RegisterComponent();
@@ -168,26 +177,49 @@ void AApexWorld::BuildSky(const apex::TrackInfo& Info, double Wetness)
 #define APEX_SET(Field, Value) P.bOverride_##Field = true; P.Field = Value
 	APEX_SET(DynamicGlobalIlluminationMethod, EDynamicGlobalIlluminationMethod::Lumen);
 	APEX_SET(ReflectionMethod, EReflectionMethod::Lumen);
-	APEX_SET(LumenSceneLightingQuality, 1.5f);
-	APEX_SET(LumenReflectionQuality, 2.f);
-	APEX_SET(LumenFrontLayerTranslucencyReflections, true);
+	// Quality comes from the graphics preset; overriding it here would break the frame budget.
+	APEX_SET(LumenSceneLightingQuality, 1.f);
+	APEX_SET(LumenReflectionQuality, 1.f);
+	APEX_SET(LumenFrontLayerTranslucencyReflections, false); // glass uses cheaper sky reflections
 	// Camera: gentle eye adaptation, light bloom, half-shutter blur capped low.
 	APEX_SET(AutoExposureSpeedUp, 2.5f);
 	APEX_SET(AutoExposureSpeedDown, 1.2f);
 	APEX_SET(AutoExposureBias, Info.night ? 0.3f : 0.f);
-	APEX_SET(BloomIntensity, Info.night ? 0.65f : 0.35f);
-	APEX_SET(MotionBlurAmount, 0.32f);
-	APEX_SET(MotionBlurMax, 2.5f);
+	APEX_SET(BloomIntensity, Info.night ? 0.5f : 0.22f);
+	APEX_SET(MotionBlurAmount, 0.22f);
+	APEX_SET(MotionBlurMax, 1.5f);
 	APEX_SET(VignetteIntensity, 0.25f);
 	APEX_SET(SceneFringeIntensity, 0.15f);
 	APEX_SET(FilmGrainIntensity, 0.08f);
 	// Grade: one small push per map, so each has a mood without looking filtered.
 	const FVector4 Neutral(1, 1, 1, 1);
-	APEX_SET(ColorSaturation, bOvercast ? FVector4(0.9, 0.9, 0.92, 1) : Neutral);
+	APEX_SET(ColorSaturation, bOvercast ? FVector4(0.88, 0.88, 0.90, 1) : FVector4(0.96, 0.96, 0.96, 1));
 	APEX_SET(ColorContrast, FVector4(1.04, 1.04, 1.04, 1));
 	APEX_SET(ColorGainShadows, Info.theme == apex::Theme::NeonCoast ? FVector4(0.96, 0.95, 1.08, 1) : Neutral);
 #undef APEX_SET
 	Post->RegisterComponent();
+}
+
+void AApexWorld::BuildPlants(const apex::Track& Track)
+{
+	const std::vector<apex::TrackMesh::Plant> All = apex::TrackMesh(Track).plants(7);
+	for (int32 K = 0; K < apex::TrackMesh::kPlantKinds; ++K)
+	{
+		TArray<FTransform> At;
+		for (const apex::TrackMesh::Plant& P : All)
+			if (P.kind == K) At.Add(FTransform(FQuat(FVector::ZAxisVector, P.at.yaw), ToUE(P.at.pos), FVector(P.at.scale)));
+		if (At.Num() == 0) continue;
+		const bool bShrub = K >= 6;
+		TArray<apex::Mat> Kinds;
+		UHierarchicalInstancedStaticMeshComponent* C = AddPart<UHierarchicalInstancedStaticMeshComponent>(TEXT("Plants"));
+		C->SetStaticMesh(SharedMesh(this, FString::Printf(TEXT("Plant%d"), K), [K] { return apex::TrackMesh::plant(K); }, Kinds));
+		for (int32 I = 0; I < Kinds.Num(); ++I) C->SetMaterial(I, Materials[int32(Kinds[I])]);
+		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		if (bShrub) C->SetCullDistances(22000, 30000);
+		C->WorldPositionOffsetDisableDistance = 6000; // distant trees stand still, so their shadows stay cached
+		C->RegisterComponent();
+		C->AddInstances(At, false, true);
+	}
 }
 
 void AApexWorld::BuildGrass(const apex::Track& Track)
@@ -199,12 +231,13 @@ void AApexWorld::BuildGrass(const apex::Track& Track)
 	{
 		TArray<apex::Mat> Kinds;
 		UHierarchicalInstancedStaticMeshComponent* C = AddPart<UHierarchicalInstancedStaticMeshComponent>(TEXT("Grass"));
-		C->SetStaticMesh(MakeStaticMesh(this, apex::TrackMesh::grassTuft(5 + V), Kinds));
+		C->SetStaticMesh(SharedMesh(this, FString::Printf(TEXT("Tuft%d"), V), [V] { return apex::TrackMesh::grassTuft(5 + V); }, Kinds));
+		C->WorldPositionOffsetDisableDistance = 3000;
 		UMaterialInstanceDynamic* M = MakeMaterial(this, apex::Mat::Foliage);
 		M->SetVectorParameterValue(TEXT("Color"), Track.info.theme == apex::Theme::Desert ? FLinearColor(0.42f, 0.30f, 0.12f) : FLinearColor(0.085f, 0.13f, 0.028f));
 		C->SetMaterial(0, M);
 		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		C->SetCullDistances(9000, 16000);
+		C->SetCullDistances(6000, 11000);
 		C->SetCastShadow(false); // contact shadows do the job at this size
 		C->RegisterComponent();
 		TArray<FTransform> At;
@@ -327,26 +360,46 @@ void AApexWorld::Tick(float DeltaSeconds)
 	for (int32 I = 0; I < Wanted.Num() && I < Free.Num(); ++I) Free[I]->SetWorldLocation(Wanted[I]);
 }
 
+#if WITH_EDITOR
+static FString BakeOne(const FString& Path, const apex::Mesh& Source, bool bCollision)
+{
+	UPackage* Package = CreatePackage(*Path);
+	Package->FullyLoad();
+	TArray<apex::Mat> Kinds;
+	UStaticMesh* Mesh = MakeStaticMesh(Package, Source, Kinds, *FPackageName::GetShortName(Path));
+	if (bCollision)
+	{
+		Mesh->CreateBodySetup();
+		Mesh->GetBodySetup()->CollisionTraceFlag = CTF_UseComplexAsSimple;
+	}
+	FAssetRegistryModule::AssetCreated(Mesh);
+	Mesh->MarkPackageDirty();
+	return Path;
+}
+#endif
+
 TArray<FString> UApexBakeLibrary::BakeMap(int32 MapIndex)
 {
 	TArray<FString> Out;
 #if WITH_EDITOR
 	ForEachPiece(apex::Track::make(MapIndex), [&](const FString& Name, const apex::Mesh& Source, bool bCollision) {
 		if (Source.triangles() == 0) return;
-		const FString Path = BakedPath(MapIndex, Name);
-		UPackage* Package = CreatePackage(*Path);
-		Package->FullyLoad();
-		TArray<apex::Mat> Kinds;
-		UStaticMesh* Mesh = MakeStaticMesh(Package, Source, Kinds, *FPackageName::GetShortName(Path));
-		if (bCollision)
-		{
-			Mesh->CreateBodySetup();
-			Mesh->GetBodySetup()->CollisionTraceFlag = CTF_UseComplexAsSimple;
-		}
-		FAssetRegistryModule::AssetCreated(Mesh);
-		Mesh->MarkPackageDirty();
-		Out.Add(Path);
+		Out.Add(BakeOne(BakedPath(MapIndex, Name), Source, bCollision));
 	});
+#endif
+	return Out;
+}
+
+TArray<FString> UApexBakeLibrary::BakeShared()
+{
+	TArray<FString> Out;
+#if WITH_EDITOR
+	const apex::VehicleParams Params;
+	Out.Add(BakeOne(SharedPath(TEXT("CarBody")), apex::CarMesh::body(Params), false));
+	Out.Add(BakeOne(SharedPath(TEXT("WheelRight")), apex::CarMesh::wheel(Params, false), false));
+	Out.Add(BakeOne(SharedPath(TEXT("WheelLeft")), apex::CarMesh::wheel(Params, true), false));
+	for (int32 K = 0; K < apex::TrackMesh::kPlantKinds; ++K) Out.Add(BakeOne(SharedPath(FString::Printf(TEXT("Plant%d"), K)), apex::TrackMesh::plant(K), false));
+	for (int32 V = 0; V < 4; ++V) Out.Add(BakeOne(SharedPath(FString::Printf(TEXT("Tuft%d"), V)), apex::TrackMesh::grassTuft(5 + V), false));
 #endif
 	return Out;
 }

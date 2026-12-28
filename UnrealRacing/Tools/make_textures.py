@@ -86,3 +86,57 @@ g = np.minimum(np.minimum(np.arange(N) % 512, 511 - np.arange(N) % 512), 99)
 joint = np.exp(-(np.minimum(g[None, :], g[:, None]) / 3.0) ** 2); pin = noise(150, 480, .2) > 2.7
 save("Concrete", tint((.53, .52, .50), (noise(2, 12, 1), (.030, .029, .027)), (noise(30, 400, .7), (.022, .022, .021)), (joint, (-.24, -.24, -.23)), (pin * 1., (-.16, -.16, -.16))), noise(20, 300, .9) * .35 - joint * 5 - pin * 1.2, .55)
 print("wrote", sorted(p.name for p in out.glob("*.jpg")))
+
+
+# Foliage cards: a spray of leaves and a spray of needles, colour filled out under the alpha
+# so distant mip levels do not pick up a dark halo. Drawn at 2x and reduced.
+def spray(name, paint):
+    from PIL import ImageDraw, ImageFilter
+    S = 1024
+    im = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    paint(ImageDraw.Draw(im), S)
+    im = im.resize((512, 512), Image.LANCZOS)
+    a = im.getchannel("A")
+    solid = np.asarray(im.convert("RGB"), float); w = np.asarray(a, float)[..., None] / 255
+    mean = (solid * w).sum((0, 1)) / w.sum()
+    rgb = Image.fromarray((solid * w + mean * (1 - w)).astype(np.uint8))
+    rgb.putalpha(a)
+    rgb.save(out / f"T_{name}.png", optimize=True)
+    print(name, "covers", round(float(w.mean()), 2), "mean", mean.round())
+
+
+def leaves(d, S):
+    def leaf(x, y, ang, L, wid):
+        base = np.array([72, 98, 34]) * rng.uniform(.72, 1.28) + np.array([rng.uniform(-6, 22), 0, 0])
+        t = np.linspace(0, 1, 11); prof = np.sin(np.pi * t ** .82) * wid
+        ca, sa = np.cos(ang), np.sin(ang)
+        pts = [(x + ca * L * u - sa * q, y + sa * L * u + ca * q) for u, q in zip(t, prof)] + [(x + ca * L * u + sa * q, y + sa * L * u - ca * q) for u, q in zip(t[::-1], prof[::-1])]
+        d.polygon(pts, fill=(*np.clip(base, 0, 255).astype(int), 255))
+        d.polygon(pts[:11], fill=(*np.clip(base * 1.13, 0, 255).astype(int), 255))
+        d.line([(x, y), (x + ca * L * .95, y + sa * L * .95)], fill=(*np.clip(base * 1.35, 0, 255).astype(int), 255), width=3)
+    twigs = [((S / 2, S), (S / 2 + 10, S * .12))] + [((S / 2, S * f), (S / 2 + sx * S * .40, S * (f - .26))) for f, sx in ((.86, 1), (.78, -1), (.60, 1), (.52, -1), (.36, 1), (.30, -1))]
+    for a, b in twigs: d.line([a, b], fill=(74, 58, 40, 255), width=9)
+    for a, b in twigs:
+        th = np.arctan2(b[1] - a[1], b[0] - a[0])
+        for u in np.linspace(.12, 1, 11):
+            x, y = a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u
+            for s in (-1, 1): leaf(x, y, th + s * rng.uniform(.5, 1.15), rng.uniform(78, 128), rng.uniform(17, 27))
+
+
+def needles(d, S):
+    twigs = [((S / 2, S), (S / 2, S * .03))]
+    for f in np.linspace(.96, .16, 9):
+        for sx in (-1, 1): twigs.append(((S / 2, S * f), (S / 2 + sx * S * .47 * min(1, f * 1.15 + .12), S * (f - .19))))
+    for a, b in twigs: d.line([a, b], fill=(70, 54, 38, 255), width=8)
+    for a, b in twigs:
+        th = np.arctan2(b[1] - a[1], b[0] - a[0]); n = int(np.hypot(b[0] - a[0], b[1] - a[1]) / 6)
+        for u in np.linspace(0, 1, n):
+            x, y = a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u
+            for s in (-1, 1):
+                L, g = rng.uniform(34, 56), th + s * rng.uniform(.55, .95)
+                c = np.array([44, 68, 40]) * rng.uniform(.7, 1.4)
+                d.line([(x, y), (x + np.cos(g) * L, y + np.sin(g) * L)], fill=(*np.clip(c, 0, 255).astype(int), 255), width=6)
+
+
+spray("Leaf", leaves)
+spray("Needle", needles)

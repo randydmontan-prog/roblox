@@ -27,8 +27,9 @@ public:
 	virtual void Tick(float DeltaSeconds) override;
 
 private:
-	void AddPiece(const FString& Name, const apex::Mesh& Mesh, bool bCollision);
+	void AddPiece(const FString& Name, const apex::Mesh& Mesh, bool bCollision, bool bHidden);
 	void BuildSky(const apex::TrackInfo& Info, double Wetness);
+	void BuildPlants(const apex::Track& Track);
 	void BuildGrass(const apex::Track& Track);
 	void BuildEffects();
 
@@ -58,4 +59,8 @@ public:
 	/** Saves circuit geometry as static mesh assets, so Nanite and Lumen can use it. Returns asset paths. */
 	UFUNCTION(BlueprintCallable, Category = "Neon Redline")
 	static TArray<FString> BakeMap(int32 MapIndex);
+
+	/** Saves the car, wheels, trees, shrubs and grass. */
+	UFUNCTION(BlueprintCallable, Category = "Neon Redline")
+	static TArray<FString> BakeShared();
 };

@@ -15,4 +15,6 @@ public:
 	UPROPERTY() TArray<float> BestLaps; // per map, seconds; 0 = none
 	UPROPERTY() int32 Paint = 0;
 	UPROPERTY() bool bMph = false;
+	UPROPERTY() int32 Graphics = 1; // 0 performance, 1 balanced, 2 quality
+	UPROPERTY() bool bShowFps = false;
 };

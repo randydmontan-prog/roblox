@@ -26,5 +26,6 @@ private:
 	void DrawResults(const AApexGameMode& Game);
 
 	double Scale = 1.0;
+	double SmoothMs = 16.7;
 	double Width = 1920.0; // virtual width; height is always 1080
 };

@@ -91,10 +91,10 @@ void AApexHUD::DrawMenu(const AApexGameMode& Game)
 		FString Label, Value;
 		Game.DescribeRow(I, Label, Value);
 		const bool bOn = I == Game.GetRow();
-		if (bOn) DrawRect(FLinearColor(0.75f, 0.03f, 0.10f, 0.9f), 50 * Scale, (Y - 6) * Scale, 660 * Scale, 44 * Scale);
+		if (bOn) DrawRect(FLinearColor(0.75f, 0.03f, 0.10f, 0.9f), 50 * Scale, (Y - 4) * Scale, 660 * Scale, 40 * Scale);
 		Text(Label, 70, Y, 26, bOn ? White : Dim);
 		Text(Value, 690, Y, 26, White, EAlign::Right);
-		Y += 47;
+		Y += 42;
 	}
 	Text(TEXT("Arrows or D-pad to choose, Enter or A to confirm"), 70, 1022, 20, Dim);
 }
@@ -172,6 +172,12 @@ void AApexHUD::DrawDriving(const AApexGameMode& Game)
 	const apex::TrackNode& N = S.track.at(P.here.index);
 	if (S.clock > 2 && V.speed > 5 && V.body.vel.x * N.tx + V.body.vel.y * N.ty < -3) Text(TEXT("Wrong way"), Width / 2, 210, 60, Red, EAlign::Center);
 	DrawMinimap(Game);
+	if (Game.ShowFps())
+	{
+		const double Ms = FMath::Max(0.1, GetWorld()->GetDeltaSeconds() * 1000.0);
+		SmoothMs += (Ms - SmoothMs) * 0.05;
+		Text(FString::Printf(TEXT("%.0f fps  %.1f ms"), 1000.0 / SmoothMs, SmoothMs), Width / 2, 1040, 22, SmoothMs > 16.9 ? Amber : White, EAlign::Center);
+	}
 }
 
 void AApexHUD::DrawResults(const AApexGameMode& Game)

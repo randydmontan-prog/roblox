@@ -18,7 +18,7 @@ def import_textures():
     folder = os.path.join(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_content_dir()), "Textures")
     tasks = []
     for name in sorted(os.listdir(folder)):
-        if name.lower().endswith(".jpg"):
+        if name.lower().endswith((".jpg", ".png")):
             t = unreal.AssetImportTask()
             t.filename, t.destination_path = os.path.join(folder, name), TEX
             t.automated = t.replace_existing = t.save = True
@@ -87,9 +87,9 @@ class Graph:
     def out(self, prop, node):
         MEL.connect_material_property(node, "", prop)
 
-    def done(self, instanced=False):
+    def done(self, instanced=False, nanite=True):
         self.m.set_editor_property("used_with_instanced_static_meshes", instanced)
-        self.m.set_editor_property("used_with_nanite", True)
+        self.m.set_editor_property("used_with_nanite", nanite)
         MEL.recompile_material(self.m)
         EAL.save_loaded_asset(self.m)
 
@@ -166,12 +166,16 @@ float pool = smoothstep(.50, .66, f.fbm(P * .0021) * .8 + f.fbm(P * .009) * .2);
 return saturate(W) * flat_ * pool;""", 1, P=w, N=n, W=wet)
     base = """
 float3 t = lerp(Texture2DSample(T, TSampler, q).rgb, Texture2DSample(T, TSampler, q.yx * .61 + .37).rgb, .35 + .4 * far);
-float3 big = Texture2DSample(T, TSampler, q * .031).rgb;
-t *= lerp(1, dot(big, .3333) / max(.001, dot(Texture2DSampleLevel(T, TSampler, .5, 12).rgb, .3333)), .35);
+t *= lerp(1, .62 + .76 * f.fbm(float3(P.xy * .0007, 0)), .6); // slow tone change, no visible repeat
+t = lerp(t, dot(t, .3333), Grey);
 """
-    extra = "t *= 1.9 * (1 - .60 * S.r);" if asphalt else ""
-    g.out(P.MP_BASE_COLOR, g.hlsl(UV + base + extra + "return t * C * lerp(1, .52, saturate(W)) * lerp(1, .55, Pool);", 3,
-                                  T=tc, P=w, N=n, Eye=eye, Size=size, C=tint, S=shade, W=wet, Pool=water))
+    grey = "float g = t.g / max(.001, Texture2DSampleLevel(T, TSampler, .5, 12).g);"
+    # Vertex red: tyre rubber on asphalt; bare, trodden earth on grass and sand; grime elsewhere.
+    extra = "t *= 1.9 * (1 - .60 * S.r);" if asphalt else (
+        grey + "t = lerp(t, float3(.105, .078, .050) * (.6 + .4 * g), .85 * smoothstep(.25, .75, S.r + (g - 1) * .35));"
+        if name in ("Grass", "Sand") else "t *= 1 - .4 * S.r;")
+    g.out(P.MP_BASE_COLOR, g.hlsl(NOISE + UV + base + extra + "return t * C * lerp(1, .52, saturate(W)) * lerp(1, .55, Pool);", 3,
+                                  T=tc, P=w, N=n, Eye=eye, Size=size, C=tint, S=shade, W=wet, Pool=water, Grey=g.scalar("Grey", 0)))
     g.out(P.MP_ROUGHNESS, g.hlsl(NOISE + "float r = R - .20 * S.r + (f.fbm(P * .02) - .5) * .10; r = lerp(r, r * .45, saturate(W)); return lerp(r, .03, Pool);", 1,
                                  P=w, R=g.node("Constant", r=rough), S=shade, W=wet, Pool=water))
     g.out(P.MP_SPECULAR, g.hlsl("return lerp(.35, .5, saturate(W));", 1, W=wet))
@@ -200,6 +204,55 @@ def foliage():
     g.out(P.MP_WORLD_POSITION_OFFSET, g.hlsl("float h = saturate(L.z / 60); return float3(sin(T * 1.7 + P.x * .011), cos(T * 1.3 + P.y * .013), 0) * 1.6 * h;", 3,
                                              P=w, L=g.node("LocalPosition"), T=g.node("Time")))
     g.done(instanced=True)
+
+
+def leaves(name, texture):
+    """Alpha cards. The crown's rounded normals are kept on both faces, so a tree shades as one volume."""
+    g = Graph(name)
+    m = g.m
+    m.set_editor_property("blend_mode", unreal.BlendMode.BLEND_MASKED)
+    m.set_editor_property("opacity_mask_clip_value", .42)
+    m.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_TWO_SIDED_FOLIAGE)
+    m.set_editor_property("two_sided", True)
+    t = g.node("TextureSample", texture=unreal.load_asset(f"{TEX}/{texture}"))
+    w = g.world()
+    col = g.hlsl(NOISE + """float hue = f.n(P * .0011), lit = f.n(P * .006);
+return T * lerp(float3(1.04, 1, .66), float3(.74, .98, .84), hue) * (B + .45 * lit) * (1 - .68 * S.r);""", 3, T=t, P=w, S=g.node("VertexColor"), B=g.node("Constant", r=1.25 if "Needle" in name else .82))
+    g.out(P.MP_BASE_COLOR, col)
+    g.out(P.MP_SUBSURFACE_COLOR, g.hlsl("return C * float3(1.1, 1.25, .5);", 3, C=col))
+    MEL.connect_material_property(t, "A", P.MP_OPACITY_MASK)
+    g.out(P.MP_ROUGHNESS, g.scalar("Roughness", .75))
+    g.out(P.MP_SPECULAR, g.node("Constant", r=.2))
+    g.out(P.MP_NORMAL, g.hlsl("return float3(0, 0, F);", 3, F=g.node("TwoSidedSign")))
+    g.out(P.MP_WORLD_POSITION_OFFSET, g.hlsl("float h = saturate((L.z - 150) / 900); return float3(sin(T * .9 + P.x * .004), cos(T * .7 + P.y * .005), .3 * sin(T * 2.3 + P.x * .02)) * 5 * h * h;", 3,
+                                             P=w, L=g.node("LocalPosition"), T=g.node("Time")))
+    g.done(instanced=True)
+
+
+def glass():
+    """Tinted, see-through car glass with a road-film haze near its edges."""
+    g = Graph("M_Glass")
+    g.m.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
+    g.m.set_editor_property("translucency_lighting_mode", unreal.TranslucencyLightingMode.TLM_SURFACE_PER_PIXEL_LIGHTING)
+    g.m.set_editor_property("screen_space_reflections", True)
+    p = g.node("LocalPosition")
+    film = g.hlsl(NOISE + "return saturate(f.fbm(P * .06) * 1.6 - .85);", 1, P=p)
+    g.out(P.MP_BASE_COLOR, g.hlsl("return lerp(C, float3(.12, .11, .10), D * .3);", 3, C=g.vector("Color", .002, .003, .004), D=film))
+    g.out(P.MP_ROUGHNESS, g.hlsl("return .03 + D * .22;", 1, D=film))
+    g.out(P.MP_SPECULAR, g.node("Constant", r=.6))
+    g.out(P.MP_OPACITY, g.hlsl("float k = pow(1 - saturate(abs(dot(N, V))), 4); return saturate(.40 + .5 * k + D * .10);", 1,
+                               N=g.node("VertexNormalWS"), V=g.node("CameraVectorWS"), D=film))
+    g.done(nanite=False)
+
+
+def road_paint():
+    """Lane lines and kerbs, chipped and greyed by traffic."""
+    g = Graph("M_RoadPaint")
+    w = g.world()
+    chip = g.hlsl(NOISE + "return smoothstep(.60, .70, f.fbm(P * .09) * .6 + f.fbm(P * .013) * .4);", 1, P=w)
+    g.out(P.MP_BASE_COLOR, g.hlsl(NOISE + "return lerp(C * (.74 + .26 * f.fbm(P * .027)), .05, K * .8);", 3, C=g.vector("Color", .7, .7, .7), P=w, K=chip))
+    g.out(P.MP_ROUGHNESS, g.hlsl("return lerp(R * lerp(1, .5, saturate(W)), .9, K);", 1, R=g.scalar("Roughness", .65), W=g.scalar("Wetness", 0), K=chip))
+    g.done()
 
 
 def water():
@@ -233,16 +286,28 @@ def bake():
     """Geometry as assets, so Nanite, distance fields and Lumen's surface cache all work."""
     lib = unreal.ApexBakeLibrary
     editor = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
-    with unreal.ScopedSlowTask(3, "Baking Neon Redline maps") as task:
+    if EAL.does_directory_exist(GEN + "/Meshes"):
+        EAL.delete_directory(GEN + "/Meshes")  # generated files only; stale pieces must not linger
+    with unreal.ScopedSlowTask(4, "Baking Neon Redline") as task:
         task.make_dialog(True)
-        for index in range(3):
-            task.enter_progress_frame(1, f"Baking map {index + 1} of 3")
-            for path in lib.bake_map(index):
-                mesh = unreal.load_asset(str(path))
-                # Roads keep exact triangles, because the walls collide against them.
-                if "_Road" not in str(path):
+        for index in range(4):
+            task.enter_progress_frame(1, "Baking cars and plants" if index == 0 else f"Baking map {index} of 3")
+            for path in lib.bake_shared() if index == 0 else lib.bake_map(index - 1):
+                path = str(path)
+                mesh = unreal.load_asset(path)
+                if "SM_Car" in path or "SM_Wheel" in path:
+                    # Glass cannot be Nanite, so cars use ordinary levels of detail.
+                    steps = [(1.0, 1.0), (.45, .30), (.15, .12), (.05, .04)]
+                    options = unreal.StaticMeshReductionOptions(
+                        auto_compute_lod_screen_size=False,
+                        reduction_settings=[unreal.StaticMeshReductionSettings(percent_triangles=t, screen_size=z) for t, z in steps])
+                    editor.set_lods(mesh, options)
+                elif "_Road" not in path and "_Wall" not in path and "SM_Tuft" not in path:
+                    # Roads and walls keep exact triangles, because cars collide with them.
                     s = editor.get_nanite_settings(mesh)
                     s.enabled = True
+                    if "SM_Plant" in path:
+                        s.preserve_area = True  # crowns stay full as they shrink
                     editor.set_nanite_settings(mesh, s, apply_changes=True)
                 EAL.save_loaded_asset(mesh)
 
@@ -252,12 +317,16 @@ def run(with_bake=True):
     import_textures()
     surface()
     paint()
-    ground("Asphalt", 1.6, .9, .86, asphalt=True)
+    ground("Asphalt", 1.6, .8, .88, asphalt=True)
     ground("Grass", 4, .9, .92)
     ground("Sand", 4, .8, .95)
     ground("Rock", 14, 1.2, .9)
     ground("Concrete", 5, .5, .82)
     foliage()
+    leaves("M_Leaf", "T_Leaf")
+    leaves("M_Needle", "T_Needle")
+    glass()
+    road_paint()
     water()
     decal("M_Smoke", "float r = length(U - .5) * 2; return A * saturate(1 - r) * saturate(1 - r) * lerp(.45, 1.35, f.fbm(P * .035));", (.75, .75, .76), True)
     decal("M_Skid", "float e = smoothstep(0, .18, U.y) * smoothstep(1, .82, U.y); return A * e * lerp(.55, 1, f.fbm(P * .25));", (.012, .012, .013), False)

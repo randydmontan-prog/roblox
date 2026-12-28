@@ -6,6 +6,7 @@
 #include "ApexWorld.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
+#include "HAL/IConsoleManager.h"
 #include "InputCoreTypes.h"
 #include "Kismet/GameplayStatics.h"
 
@@ -47,11 +48,42 @@ void AApexGameMode::BeginPlay()
 	Setup.garage.cash = Profile->Cash;
 	for (int32 I = 0; I < apex::Garage::PartCount; ++I) Setup.garage.level[I] = FMath::Clamp(Profile->Upgrades[I], 0, 3);
 
+	ApplyGraphics();
+
 	const apex::VehicleParams Params;
-	Meshes.Body = ApexBridge::MakeStaticMesh(this, apex::CarMesh::body(Params), Meshes.BodyKinds);
-	Meshes.WheelRight = ApexBridge::MakeStaticMesh(this, apex::CarMesh::wheel(Params, false), Meshes.WheelKinds);
-	Meshes.WheelLeft = ApexBridge::MakeStaticMesh(this, apex::CarMesh::wheel(Params, true), Meshes.WheelKinds);
+	Meshes.Body = ApexBridge::SharedMesh(this, TEXT("CarBody"), [&Params] { return apex::CarMesh::body(Params); }, Meshes.BodyKinds);
+	Meshes.WheelRight = ApexBridge::SharedMesh(this, TEXT("WheelRight"), [&Params] { return apex::CarMesh::wheel(Params, false); }, Meshes.WheelKinds);
+	Meshes.WheelLeft = ApexBridge::SharedMesh(this, TEXT("WheelLeft"), [&Params] { return apex::CarMesh::wheel(Params, true); }, Meshes.WheelKinds);
 }
+
+/**
+ * Balanced is the preset for an RTX 5050 at 1080p60. Epic's Lumen guide names High (2) as
+ * the 60 fps level; TSR then rebuilds 1080p from 67% resolution. Quality aims at 30-45 fps.
+ */
+void AApexGameMode::ApplyGraphics() const
+{
+	struct FKnob { const TCHAR* Name; float Value[3]; };
+	static const FKnob Knobs[] = {
+		{TEXT("sg.GlobalIlluminationQuality"), {1, 2, 3}},
+		{TEXT("sg.ReflectionQuality"), {1, 2, 3}},
+		{TEXT("sg.ShadowQuality"), {1, 2, 3}},
+		{TEXT("sg.TextureQuality"), {2, 2, 3}},
+		{TEXT("sg.EffectsQuality"), {1, 2, 3}},
+		{TEXT("sg.PostProcessQuality"), {2, 2, 3}},
+		{TEXT("sg.FoliageQuality"), {1, 2, 3}},
+		{TEXT("sg.ShadingQuality"), {2, 2, 3}},
+		{TEXT("sg.ViewDistanceQuality"), {1, 2, 3}},
+		{TEXT("sg.AntiAliasingQuality"), {2, 3, 3}},
+		{TEXT("r.ScreenPercentage"), {58, 67, 80}},
+		{TEXT("r.VolumetricFog"), {0, 1, 1}},
+		{TEXT("r.Tonemapper.Sharpen"), {0.3f, 0.2f, 0.f}},
+	};
+	const int32 Level = FMath::Clamp(Profile ? Profile->Graphics : 1, 0, 2);
+	for (const FKnob& K : Knobs)
+		if (IConsoleVariable* V = IConsoleManager::Get().FindConsoleVariable(K.Name)) V->Set(K.Value[Level], ECVF_SetByGameSetting);
+}
+
+bool AApexGameMode::ShowFps() const { return Profile && Profile->bShowFps; }
 
 bool AApexGameMode::UseMph() const { return Profile && Profile->bMph; }
 float AApexGameMode::GetBestLap() const { return Profile && Profile->BestLaps.IsValidIndex(Setup.map) ? Profile->BestLaps[Setup.map] : 0.f; }
@@ -241,6 +273,8 @@ void AApexGameMode::Change(int32 Step)
 		Cars[0]->SetPaint(Profile->Paint);
 		Save();
 		break;
+	case RowGraphics: Profile->Graphics = Cycle(Profile->Graphics, Step, 3); ApplyGraphics(); Save(); break;
+	case RowFps: Profile->bShowFps = !Profile->bShowFps; Save(); break;
 	case RowUnits: Profile->bMph = !Profile->bMph; Save(); break;
 	default: break;
 	}
@@ -261,6 +295,8 @@ void AApexGameMode::DescribeRow(int32 Index, FString& Label, FString& Value) con
 	case RowGears: Label = TEXT("Gearbox"); Value = Setup.manualGears ? TEXT("Manual") : TEXT("Automatic"); break;
 	case RowHandling: Label = TEXT("Handling"); Value = Setup.arcade ? TEXT("Street") : TEXT("Simulation"); break;
 	case RowPaint: Label = TEXT("Paint"); Value = PaintNames[FMath::Clamp(Profile ? Profile->Paint : 0, 0, PaintTotal - 1)]; break;
+	case RowGraphics: Label = TEXT("Graphics"); Value = Profile && Profile->Graphics == 0 ? TEXT("Performance") : Profile && Profile->Graphics == 2 ? TEXT("Quality") : TEXT("Balanced"); break;
+	case RowFps: Label = TEXT("Frame rate readout"); Value = ShowFps() ? TEXT("On") : TEXT("Off"); break;
 	case RowUnits: Label = TEXT("Speed in"); Value = UseMph() ? TEXT("mph") : TEXT("km/h"); break;
 	default:
 	{

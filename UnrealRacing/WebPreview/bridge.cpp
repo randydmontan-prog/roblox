@@ -35,9 +35,14 @@ EMSCRIPTEN_KEEPALIVE int buildMeshes(int which)
 	}
 	return int(meshes.size());
 }
+EMSCRIPTEN_KEEPALIVE float* roadPoint(double s, double y) { const Vec3 p = g.track.pointAt(s, y); buf.assign({float(p.x), float(p.z), float(p.y)}); return buf.data(); }
 EMSCRIPTEN_KEEPALIVE void buildTuft() { meshes.clear(); meshes.push_back(TrackMesh::grassTuft(5)); }
 /** count, then x y z yaw scale node per tuft */
 EMSCRIPTEN_KEEPALIVE float* grass() { buf.assign(1, 0); for (const auto& q : TrackMesh(g.track).grassSpots(3)) for (double f : {q.pos.x, q.pos.z, q.pos.y, q.yaw, q.scale, double(q.node)}) buf.push_back(float(f)); buf[0] = float((buf.size() - 1) / 6); return buf.data(); }
+EMSCRIPTEN_KEEPALIVE void buildPlant(int kind, int lod) { meshes.clear(); meshes.push_back(TrackMesh::plant(kind, lod != 0)); }
+/** count, then x y z yaw scale kind per plant */
+EMSCRIPTEN_KEEPALIVE float* plants() { buf.assign(1, 0); for (const auto& q : TrackMesh(g.track).plants(7)) for (double f : {q.at.pos.x, q.at.pos.z, q.at.pos.y, q.at.yaw, q.at.scale, double(q.kind)}) buf.push_back(float(f)); buf[0] = float((buf.size() - 1) / 6); return buf.data(); }
+EMSCRIPTEN_KEEPALIVE float* uvs(int c, int m) { const MeshPart& p = meshes[size_t(c)].part[m]; buf.assign(p.uv.begin(), p.uv.end()); return buf.data(); }
 EMSCRIPTEN_KEEPALIVE int materials() { return kMatCount; }
 EMSCRIPTEN_KEEPALIVE int vertexCount(int c, int m) { return int(meshes[size_t(c)].part[m].v.size()); }
 EMSCRIPTEN_KEEPALIVE int indexCount(int c, int m) { return int(meshes[size_t(c)].part[m].idx.size()); }

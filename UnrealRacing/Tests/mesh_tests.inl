@@ -40,6 +40,11 @@ static void carMeshTests()
 	audit("car body", body, 20000, 260000); audit("wheel", wr, 2000, 12000);
 	within("tyre faces outward (volume > 0)", signedVolume(wr, Mat::Rubber), 0.01, 0.2);
 	within("mirrored tyre faces outward", signedVolume(wl, Mat::Rubber), 0.01, 0.2);
+	{
+		Mesh in; CarMesh::cockpit(in, 0); double out = -1;
+		for (const MeshPart& p : in.part) for (const Vec3& v : p.v) out = std::max(out, v.z - CarMesh::shellTop(v.x, v.y));
+		within("cabin parts through the roof (m)", out, -1, -0.004);
+	}
 	dump(o, 0, body); dump(o, 1, wr); dump(o, 2, wl);
 }
 
@@ -63,12 +68,23 @@ static void circuitMeshTests(const Track& t, int id)
 		const Mesh r = tm.roadChunk(i, to), d = tm.detailChunk(i, to);
 		for (Mat k : {Mat::Asphalt, Mat::Grass, Mat::Gravel, Mat::Sand, Mat::Sidewalk, Mat::KerbRed}) for (const Vec3& n : r.part[int(k)].n) up = std::min(up, n.z);
 		total += r.triangles() + d.triangles();
-		if (i == 0) { audit("road chunk", r, 500, 20000); audit("detail chunk", d, 500, 90000); }
+		if (i == 0) { audit("road chunk", r, 500, 20000); audit("detail chunk", d, 500, 120000); }
 		dump(o, 3, r); dump(o, 3, d);
 	}
 	within("road surfaces never face down: min normal z", up, 0.0, 1.0);
 	const Mesh lm = tm.landmarks(), tr = tm.scenery(7);
-	audit("landmarks", lm, 1000, 60000); audit("scenery", tr, 50000, 700000);
+	audit("landmarks", lm, 1000, 60000); audit("scenery", tr, 5000, 700000);
+	{
+		double clash = 0; const std::vector<TrackMesh::Plant> ps = tm.plants(7);
+		for (const auto& q : ps) { const TrackPoint w = t.sample(q.at.pos.x, q.at.pos.y); if (std::fabs(w.lateral) < t.barrier() + 3 || std::fabs(w.height - q.at.pos.z) > .2) ++clash; }
+		for (int k = 0; k < TrackMesh::kPlantKinds; ++k) { audit("plant", TrackMesh::plant(k), 100, 1500); audit("far plant", TrackMesh::plant(k, true), 50, 400); }
+		within("plants", double(ps.size()), t.info.theme == Theme::NeonCoast ? 0 : 500, 3200); within("plants on the road or floating", clash, 0, 0); 
+		// Props may line the road but never stand on it.
+		double low = 1e9; for (int k : {int(Mat::Wood), int(Mat::Rock)}) for (const Vec3& v : tr.part[k].v) { const TrackPoint w = t.sample(v.x, v.y); if (v.z < w.height + 4.5) low = std::min(low, std::fabs(w.lateral) - t.barrier()); }
+		if (low < 1e8) within("nearest prop to the barrier (m)", low, 0.2, 100);
+		int gaps = 0; for (int i = 0; i < t.count(); ++i) for (int s = -1; s <= 1; s += 2) if (tm.guardrail(i, s) && tm.wallChunk(i, i + 1).triangles() == 0) ++gaps;
+		within("guardrail without a solid wall", gaps, 0, 0);
+	}
 	double x0, y0, x1, y1; tm.bounds(420, x0, y0, x1, y1);
 	const double cell = 8; const Mesh te = tm.terrain(x0, y0, int((x1 - x0) / cell), int((y1 - y0) / cell), cell);
 	audit("terrain", te, 50000, 200000);

@@ -4,15 +4,18 @@ Light and materials first: a detailed car still looks fake if its paint reacts w
 
 | Goal | How it is done | Where |
 |---|---|---|
-| Bounced light | Lumen, hardware ray tracing if available | `DefaultEngine.ini`, `BuildSky` |
+| Bounced light | Lumen, software tracing for speed | `DefaultEngine.ini`, `BuildSky` |
 | Sun and shadows | True angular size of the sun, virtual shadow maps, cloud shadows | `BuildSky` |
 | Sky light | Captured live from the sky | `BuildSky` |
 | Car paint | Flake under clear coat, slight orange peel, road film low down | `paint()` |
 | Wet asphalt | Darker, smoother, pooled water on flat ground | `ground()` |
 | Rubber, metal, plastic | Roughness varies; dirt settles on upward faces | `surface()` |
 | Leaves and grass | Light passes through; gentle wind | `foliage()` |
-| Dense geometry | Nanite on baked scenery, 34,000 grass clumps on Apex Ridge | `bake()`, `BuildGrass` |
+| Dense geometry | Nanite on baked scenery, 43,000 grass clumps on Apex Ridge | `bake()`, `BuildGrass` |
 | Reflections | Lumen reflections | `BuildSky` |
+| Trees | Leaf cards lit as one rounded crown | `TrackMesh::plant`, `leaves()` |
+| Roadside | Guardrail, marker posts, power line, fences, farms, rocks | `detailChunk`, `country` |
+| Road age | Sealed cracks, few repairs, chipped paint, bare earth at the edge | `roadWear`, `road_paint()` |
 | Camera | Slow exposure, light bloom, blur capped low | `BuildSky` |
 | Consistency | Everything in real metres, textures sized by world position | `ApexMesh.h` |
 

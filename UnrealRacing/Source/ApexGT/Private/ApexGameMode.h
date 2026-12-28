@@ -17,7 +17,7 @@ class AApexGameMode : public AGameModeBase
 
 public:
 	enum class EScreen : uint8 { Menu, Loading, Driving, Paused, Results };
-	enum EMenuRow : int32 { RowStart, RowMap, RowMode, RowLaps, RowOpponents, RowDifficulty, RowWeather, RowGears, RowHandling, RowPaint, RowUnits, RowUpgrades, RowCount = RowUpgrades + apex::Garage::PartCount };
+	enum EMenuRow : int32 { RowStart, RowMap, RowMode, RowLaps, RowOpponents, RowDifficulty, RowWeather, RowGears, RowHandling, RowPaint, RowUnits, RowGraphics, RowFps, RowUpgrades, RowCount = RowUpgrades + apex::Garage::PartCount };
 
 	AApexGameMode();
 	virtual void BeginPlay() override;
@@ -28,10 +28,12 @@ public:
 	int32 GetRow() const { return Row; }
 	const apex::Garage& GetGarage() const { return Setup.garage; }
 	bool UseMph() const;
+	bool ShowFps() const;
 	float GetBestLap() const;
 	void DescribeRow(int32 Index, FString& Label, FString& Value) const;
 
 private:
+	void ApplyGraphics() const;
 	void StartEvent(bool bMenu);
 	void SetFrozen(bool bFrozen);
 	void MenuInput(const APlayerController* PC);
