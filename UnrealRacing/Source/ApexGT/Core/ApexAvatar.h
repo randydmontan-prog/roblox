@@ -563,7 +563,7 @@ private:
 		auto skinOf = [&](double w, double a, double off) {
 			Vec3 p = cloth(r, w, a, fold, off);
 			if (p.x > 0) p.x += b.bust * (bell(std::fabs(p.y) - .062, .045) * bell(p.z - .215, .055)) + .004 * bell(std::fabs(p.y) - .06, .05) * bell(p.z - .27, .05);
-			else p.x += .010 * bell(p.y, .02) * bell(p.z - .18, .13);
+			else p.x += .0012 * bell(p.y, .045) * bell(p.z - .18, .13); // cloth spans the hollow of the spine
 			return p;
 		};
 		auto on = [&](double z, double a, double off) { return skinOf(wAt(r, z), a, off); };
