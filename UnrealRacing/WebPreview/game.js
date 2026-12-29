@@ -46,8 +46,9 @@ const M = [['#c01818', .28, .35], ['#f2f2f2', .3, .1], ['#111214', .5, .2], ['#0
   ['#8d8583', .95, 0], ['#cdb89a', 1, 0], ['#8d7468', 1, 0], ['#0f3a56', .08, .2], ['#d3a591', .8, 0], ['#a8bdb0', .8, 0], ['#e2d4b6', .8, 0], ['#401028', .4, 0, '#ff2f92'], ['#08333a', .4, 0, '#22e0ff'], ['#443010', .4, 0, '#ffc070'], ['#4a3a22', .4, 0, '#ffb860'], ['#476b3a', .95, 0],
   ['#303134', .95, 0], ['#121315', .97, 0], ['#6b5a45', 1, 0], ['#75685a', .9, 0], ['#0d0e10', .85, 0], ['#ffffff', .75, 0], ['#ffffff', .8, 0], ['#5f7462', 1, 0],
   ['#94857d', .9, 0], ['#b5a890', .8, 0], ['#8f8a81', .8, 0], ['#2a2a2a', .92, 0, '#ffffff'], ['#d09a2a', .6, 0], ['#70402f', .85, 0], ['#c01818', .28, .35], ['#c01818', .28, .35], ['#c01818', .28, .35], ['#4a4d55', .72, 0], ['#202428', .4, 0, '#dcebff'],
-  ['#be8a62', .5, 0], ['#9a5a48', .42, 0], ['#2e1f16', .55, 0], ['#e6e4de', .85, 0], ['#25272b', .85, 0], ['#2f4566', .88, 0], ['#e6e4de', .7, 0], ['#e9e6df', .75, 0], ['#b3261e', .85, 0], ['#c98b3e', .8, 0], ['#e9e4dc', .1, 0], ['#6a4526', .1, 0]];
-const GLOW = {4: 1.6, 5: 1.4, 32: 2.4, 33: 2.2, 34: 3, 35: .7, 48: 1.15, 55: 1.1};
+  ['#be8a62', .5, 0], ['#9a5a48', .42, 0], ['#2e1f16', .55, 0], ['#e6e4de', .85, 0], ['#25272b', .85, 0], ['#2f4566', .88, 0], ['#e6e4de', .7, 0], ['#e9e6df', .75, 0], ['#b3261e', .85, 0], ['#c98b3e', .8, 0], ['#e9e4dc', .1, 0], ['#6a4526', .1, 0],
+  ['#ffffff', .03, 0], ['#c00308', .05, 0], ['#eceeef', .09, 1], ['#b4b5b6', .50, .8], ['#7a3a06', .25, 0, '#ff7a10'], ['#c47f52', .32, 1], ['#d9d6c6', .45, 0]];
+const GLOW = {4: 1.6, 5: 1.4, 32: 2.4, 33: 2.2, 34: 3, 35: .7, 48: 1.15, 55: 1.1, 72: .5};
 
 const coarse = matchMedia('(pointer:coarse)').matches;
 let C, renderer, scene, camera, composer, sun, cars = [], level = null, playing = false, cam = 0, pick = {map: 1, mode: 0};
@@ -150,6 +151,7 @@ const mats = M.map((m, i) => {
   const S = {10: ['Asphalt', 1.6, .8, 0.0200], 13: ['Grass', 4, .9, 0.0482], 14: ['Sand', 3, .8, 0.2324], 37: ['Asphalt', 1.1, .7, 0.0200], 40: ['Concrete', 1.3, .35, 0.2248], 15: ['Concrete', 4, .6, 0.2248], 25: ['Concrete', 4, .6, 0.2248], 26: ['Sand', 5, .8, 0.2324], 27: ['Rock', 9, 1.0, 0.1038], 29: ['Concrete', 9, .3, 0.2248], 30: ['Concrete', 9, .3, 0.2248], 31: ['Concrete', 9, .3, 0.2248], 18: ['Bark', 1.1, 1.1, .0890], 45: ['Brick', 2.2, .9, .0817], 46: ['Stone', 2.6, .8, .2467], 47: ['Paving', 3.6, .7, .2033]}[i];
   if (S) surface(o, ...S); else if ([1, 2, 6, 7, 8, 9].includes(i)) grime(o); else if (i === 11 || i === 12 || i === 49 || i === 50) worn(o); if (i === 48) atlas(o);
   if (i === 42) leafy(o, 'Leaf'); if (i === 43) leafy(o, 'Needle');
+  if (i === 68 || i === 69) { const l = new T.MeshPhysicalMaterial({color: m[0], roughness: m[1], transparent: true, opacity: i === 68 ? .13 : .46, depthWrite: false, clearcoat: 1, clearcoatRoughness: .02, envMapIntensity: 1.6}); return l; }
   if (i === 3) Object.assign(o, {transparent: true, opacity: .42, depthWrite: false});
   return o;
 });
@@ -285,7 +287,7 @@ function makeComposer(L, dome) {
 const FINISH = [{metalness: .5, roughness: .30, clearcoat: 1, clearcoatRoughness: .03, flake: true}, {metalness: 0, roughness: .42, clearcoat: 1, clearcoatRoughness: .02}, {metalness: .25, roughness: .34, clearcoat: 1, clearcoatRoughness: .03, iridescence: .85, iridescenceIOR: 1.7, iridescenceThicknessRange: [260, 260], flake: true},
   {metalness: .35, roughness: .46, clearcoat: .25, clearcoatRoughness: .45}, {metalness: 0, roughness: .74, clearcoat: 0}];
 /** Everything visible on a car from its look: number per option. `env` is the live reflection, if any. */
-function dress(o, look, env, police) {
+function dress(o, look, env, police, apart) {
   const L = n => look[OPT[n]], colour = n => hex(C._swatch(OPT[n], L(n))), own = {};
   const {flake, ...f} = FINISH[L('Finish')], coat = c => grime(new T.MeshPhysicalMaterial({color: c, ...f}), flake);
   const paint = coat(colour('Paint')), second = coat(colour('Stripe colour')), stripes = L('Stripes');
@@ -298,12 +300,18 @@ function dress(o, look, env, police) {
   const model = L('Car');
   own[54] = mats[54].clone(); own[54].color.set(hex(C._carFit(model, 10))); own[55] = mats[55].clone(); own[55].emissive.set(hex(C._carFit(model, 11)));
   const wide = L('Body kit') === 2 ? .03 : 0;
-  put(o, part(0, model), true); if (L('Rear wing')) put(o, part(1, model, L('Rear wing'))); if (L('Body kit')) put(o, part(2, model, L('Body kit')));
+  // Taken apart, the bodywork and the cabin are groups of their own so they can be lifted off.
+  const skin = apart ? new T.Group() : o, cabin = apart ? new T.Group() : o; if (apart) o.add(skin, cabin);
+  put(skin, part(apart ? 15 : 0, model), true); if (L('Rear wing')) put(skin, part(1, model, L('Rear wing'))); if (L('Body kit')) put(skin, part(2, model, L('Body kit')));
+  if (apart) {
+    own[6] = mats[6]; put(cabin, part(16, model)); put(o, part(12, model));
+    if (apart > 1) { const ghost = {}; for (const [g, m] of part(13, model)) { const k = new T.Mesh(g, ghost[m] ??= Object.assign((own[m] || mats[m]).clone(), {transparent: true, opacity: .09, depthWrite: false})); k.renderOrder = 2; o.add(k); } put(o, part(14, model)); } else put(o, part(13, model));
+  }
   const wheels = [0, 1, 2, 3].map(w => { const h = new T.Group(), sp = new T.Group(), left = w & 1 ? 0 : 1; put(sp, part(3, L('Wheels'), left)); put(h, part(4, 0, left)); h.add(sp); o.add(h); h.position.set(C._carFit(model, w < 2 ? 1 : 2), -.095, (w & 1 ? 1 : -1) * (.83 + wide)); return [h, sp]; });
   // This car's own steering wheel, which turns with the front wheels.
-  const rake = new T.Group(), helm = new T.Group(); put(helm, part(6, model)); rake.add(helm); rake.position.set(C._carFit(model, 3), C._carFit(model, 4), C._carFit(model, 5)); rake.rotation.z = -C._carFit(model, 6); o.add(rake);
+  const rake = new T.Group(), helm = new T.Group(); put(helm, part(6, model)); rake.add(helm); rake.position.set(C._carFit(model, 3), C._carFit(model, 4), C._carFit(model, 5)); rake.rotation.z = -C._carFit(model, 6); cabin.add(rake);
   if (L('Underglow')) { const g = new T.Mesh(new T.PlaneGeometry(5.6, 3.0).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({map: smokeTex, color: colour('Underglow'), transparent: true, opacity: .75, blending: T.AdditiveBlending, depthWrite: false, fog: false})); g.position.y = -.40; o.add(g); }
-  return {wheels, tail: own[5], helm};
+  return {wheels, tail: own[5], helm, skin, cabin};
 }
 // Distant copy of a car part: points merged on a fine grid, so eight cars stay cheap to draw.
 const farCache = new Map();
@@ -493,8 +501,17 @@ function shopMat(m) { // indoors: cleaner floor, warmer timber, glow that suits 
 }
 function dressShop() {
   if (shop.car) { shop.sc.remove(shop.car); shop.car.traverse(o => { if (o.material && !mats.includes(o.material)) o.material.dispose(); }); }
-  const o = new T.Group(); dress(o, lookOf(-1), null, false); o.position.y = .475; shop.car = o; shop.sc.add(o);
+  const o = new T.Group(), was = shop.lift || 0; shop.up = dress(o, lookOf(-1), null, false, tab === 'Parts' ? strip : 0); shop.lift = tab === 'Parts' && strip ? was : 0; o.position.y = .475; shop.car = o; shop.sc.add(o); raise();
 }
+// ---- Parts view: the body lifts away, and the camera goes to whatever you pick. ----
+let strip = 0, near = null; const aim = {at: new T.Vector3(0, .62, 0), d: 5.6};
+const PIECES = [['Headlight', 0, m => [C._carFit(m, 12) - .20, .62, .70], .95, .62, .16], ['Tail light', 0, m => [C._carFit(m, 13) + .10, .72, .62], 1.0, 2.62, .14], ['Wheel and brake', 0, m => [C._carFit(m, 1), .36, .90], 1.15, 1.45, .06],
+  ['Grille and badge', 0, m => [C._carFit(m, 12) - .05, .45, 0], 1.15, .25, .12], ['Paint', 0, m => [C._carFit(m, 1), .86, .60], .80, 1.0, .42], ['Exhaust tips', 0, m => [C._carFit(m, 13) - .02, .40, .30], .75, 2.85, .10],
+  ['Engine', 1, m => [C._engineX(m), .50, 0], 1.45, .9, .50], ['Turbo or filter', 1, m => [C._engineX(m) + .10, .50, .22], 1.0, 1.35, .30], ['Front suspension', 1, m => [C._carFit(m, 1), .45, .50], 1.25, .75, .34], ['Rear suspension', 1, m => [C._carFit(m, 2), .45, .50], 1.25, 2.3, .34],
+  ['Gearbox and axle', 1, m => [C._carFit(m, 2) + .15, .32, 0], 1.35, 2.4, .55], ['Radiators', 1, m => [C._carFit(m, 12) - .28, .40, 0], 1.25, .30, .28], ['Exhaust system', 1, m => [C._carFit(m, 13) + .40, .30, .20], 1.35, 2.75, .30], ['Fuel, brakes and wiring', 1, m => [C._carFit(m, 1) - .38, .55, -.15], 1.15, -.5, .55],
+  ['Pistons and crank', 2, m => [C._engineX(m), .42, 0], 1.05, 1.2, .25], ['Valves and cams', 2, m => [C._engineX(m), .62, .05], .75, 1.0, .42]];
+function raise() { const k = shop.lift * shop.lift * (3 - 2 * shop.lift); if (!strip || tab !== 'Parts') return; shop.up.skin.position.y = 1.62 * k; shop.up.cabin.position.y = .98 * k; }
+function inspect(p) { near = p; if (!p) return; const m = lookOf(-1)[OPT.Car]; if (strip !== p[1]) { strip = p[1]; dressShop(); } near = {name: p[0], at: new T.Vector3(...p[2](m)), d: p[3]}; near.at.y = p[2](m)[1] + .04; orbit.a = p[4]; orbit.h = p[5]; orbit.idle = 0; sit(false); }
 function garage(on) {
   inShop = on; $('menu').hidden = on || fromHub; $('garage').hidden = !on; if (!on) { saveGarage(); if (fromHub) { fromHub = false; hub(true); } return; }
   $('done').textContent = fromHub ? 'Back to the hub' : 'Back to menu';
@@ -505,9 +522,11 @@ function garage(on) {
 function shopFrame(now) {
   if (!inShop) return; requestAnimationFrame(shopFrame); const dt = T.MathUtils.clamp((now - last) / 1000 || .016, 0, .05); last = now;
   const still = matchMedia('(prefers-reduced-motion:reduce)').matches; orbit.idle += dt; if (!orbit.drag && orbit.idle > 4 && !still) orbit.a += dt * .10;
-  const tall = innerWidth < innerHeight, d = orbit.d * (tall ? 1.55 : 1), c = Math.cos(orbit.h), at = new T.Vector3(0, .62, 0);
-  camera.position.set(Math.cos(orbit.a) * c * d, .62 + Math.sin(orbit.h) * d, Math.sin(orbit.a) * c * d); camera.position.x = T.MathUtils.clamp(camera.position.x, -9.4, 9.4); camera.position.z = T.MathUtils.clamp(camera.position.z, -5.6, 5.6); camera.position.y = Math.max(.25, camera.position.y);
-  camera.near = seat.on ? .05 : .15; camera.fov = 42; camera.lookAt(at);
+  const tall = innerWidth < innerHeight, ease = still ? 1 : 1 - Math.exp(-dt * 5), up = tab === 'Parts' && strip && !near;
+  if (tab === 'Parts' && strip && shop.lift < 1) { shop.lift = still ? 1 : Math.min(1, shop.lift + dt / 1.4); raise(); }
+  aim.at.lerp(near ? near.at : new T.Vector3(0, up ? 1.05 : .62, 0), ease); aim.d += ((near ? near.d : orbit.d * (up ? 1.12 : 1)) - aim.d) * ease; const d = aim.d * (tall ? 1.55 : 1), c = Math.cos(orbit.h), at = aim.at;
+  camera.position.set(at.x + Math.cos(orbit.a) * c * d, at.y + Math.sin(orbit.h) * d, at.z + Math.sin(orbit.a) * c * d); camera.position.x = T.MathUtils.clamp(camera.position.x, -9.4, 9.4); camera.position.z = T.MathUtils.clamp(camera.position.z, -5.6, 5.6); camera.position.y = Math.max(.25, camera.position.y);
+  camera.near = seat.on || near ? .05 : .15; camera.fov = 42; camera.lookAt(at);
   if (seat.on) { // in the driver's seat: drag to look around
     if (orbit.idle > 4 && !orbit.drag && !still) seat.a += (.30 + .5 * Math.sin(now * .0004) - seat.a) * Math.min(1, dt * .8);
     const m = lookOf(-1)[OPT.Car], e = [7, 8, 9].map(k => C._carFit(m, k)), k = Math.cos(seat.h); camera.position.set(e[0], e[1] + shop.car.position.y, e[2]);
@@ -522,13 +541,14 @@ function shopFrame(now) {
 $('view').onpointerdown = e => { if (inShop) { $('view').setPointerCapture(e.pointerId); orbit.drag = [e.clientX, e.clientY]; } };
 $('view').onpointermove = e => { if (!inShop || !orbit.drag) return; const dx = e.clientX - orbit.drag[0], dy = e.clientY - orbit.drag[1]; if (seat.on) { seat.a = T.MathUtils.clamp(seat.a - dx * .004, -1.9, 2.4); seat.h = T.MathUtils.clamp(seat.h + dy * .004, -1.0, .5); } else { orbit.a += dx * .008; orbit.h = T.MathUtils.clamp(orbit.h + dy * .005, -.02, .62); } orbit.drag = [e.clientX, e.clientY]; orbit.idle = 0; };
 $('view').onpointerup = $('view').onpointercancel = () => { orbit.drag = null; };
-$('view').addEventListener('wheel', e => { if (inShop) { e.preventDefault(); orbit.d = T.MathUtils.clamp(orbit.d * Math.exp(e.deltaY * .001), 3.6, 8.5); orbit.idle = 0; } }, {passive: false});
-const TABS = {Car: ['Car'], Paint: ['Paint', 'Finish', 'Bonnet'], Stripes: ['Stripes', 'Stripe colour'], Wheels: ['Wheels', 'Wheel colour', 'Brake calipers'], Body: ['Rear wing', 'Body kit', 'Window tint', 'Underglow'], Tuning: null};
+$('view').addEventListener('wheel', e => { if (inShop && near) { e.preventDefault(); near.d = T.MathUtils.clamp(near.d * Math.exp(e.deltaY * .001), .45, 3); orbit.idle = 0; } else if (inShop) { e.preventDefault(); orbit.d = T.MathUtils.clamp(orbit.d * Math.exp(e.deltaY * .001), 3.6, 8.5); orbit.idle = 0; } }, {passive: false});
+const TABS = {Car: ['Car'], Paint: ['Paint', 'Finish', 'Bonnet'], Stripes: ['Stripes', 'Stripe colour'], Wheels: ['Wheels', 'Wheel colour', 'Brake calipers'], Body: ['Rear wing', 'Body kit', 'Window tint', 'Underglow'], Parts: null, Tuning: null};
 const str = p => C.UTF8ToString(p);
 function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; if (tag === 'button') e.type = 'button'; return e; }
+function showTab(t) { const was = tab; tab = t; near = null; if (was !== t && (was === 'Parts' || t === 'Parts')) { strip = 0; dressShop(); } }
 function drawPanel(focus) {
   $('cash').textContent = '$' + C._getCash().toLocaleString();
-  $('tabs').replaceChildren(...Object.keys(TABS).map(t => { const b = el('button', '', t); b.setAttribute('aria-pressed', t === tab); b.onclick = () => { tab = t; drawPanel('tab' + t); }; b.dataset.f = 'tab' + t; return b; }));
+  $('tabs').replaceChildren(...Object.keys(TABS).map(t => { const b = el('button', '', t); b.setAttribute('aria-pressed', t === tab); b.onclick = () => { showTab(t); drawPanel('tab' + t); }; b.dataset.f = 'tab' + t; return b; }));
   const box = $('opts'), kids = [];
   if (tab === 'Tuning') {
     kids.push(el('p', 'hint', 'Upgrades fit every car you own. Earn cash in events.'));
@@ -536,6 +556,11 @@ function drawPanel(focus) {
       const l = C._partLevel(p), row = el('div', 'tune'), name = el('div'); name.append(el('b', '', str(C._partName(p)))); const pips = el('span', 'pips'); pips.setAttribute('role', 'img'); pips.setAttribute('aria-label', `Level ${l} of 3`); for (let k = 0; k < 3; k++) pips.append(el('i', k < l ? 'on' : '')); name.append(pips);
       const cost = C._partPrice(p), b = el('button', 'buy', l >= 3 ? 'Fully upgraded' : `Buy $${cost.toLocaleString()}`); b.disabled = l >= 3 || cost > C._getCash(); b.dataset.f = 'buy' + p; b.onclick = () => { if (C._buyPart(p)) { saveGarage(); drawPanel('buy' + p); } }; row.append(name, b); kids.push(row);
     }
+  } else if (tab === 'Parts') {
+    const chips = (list, now, go) => { const c = el('div', 'chips'); list.forEach(([label, v], i) => { const b = el('button', '', label); b.setAttribute('aria-pressed', now(v)); b.dataset.f = 'part' + label; b.onclick = () => { go(v); drawPanel(b.dataset.f); }; c.append(b); }); return c; };
+    kids.push(el('p', 'hint', `${str(C._choiceName(OPT.Car, lookOf(-1)[OPT.Car]))}: ${str(C._engineName(lookOf(-1)[OPT.Car]))}.`), chips([['Whole car', 0], ['Taken apart', 1], ['Inside the engine', 2]], v => !near && v === strip, v => { near = null; if (v !== strip) { strip = v; dressShop(); } if (v === 2) inspect(PIECES[14]); }));
+    for (const [title, k] of [['Outside', 0], ['Under the body', 1], ['Inside the engine', 2]]) kids.push(el('h3', '', title), chips(PIECES.filter(p => p[1] === k).map(p => [p[0], p]), v => near?.name === v[0], inspect));
+    kids.push(el('p', 'hint', 'Drag to turn it. Scroll or pinch to move closer.'));
   } else for (const name of TABS[tab]) {
     const o = OPT[name], now = C._getLook(-1, o), n = C._choices(o); if (TABS[tab].length > 1) kids.push(el('h3', '', name));
     const list = el('div', tab === 'Car' ? 'carlist' : C._swatch(o, 0) >= 0 ? 'swatches' : 'chips');
@@ -746,5 +771,5 @@ try {
   for (let o = 0; o < C._optionCount(); o++) OPT[str(C._optionName(o))] = o; loadGarage();  face.start();
   choose('maps', MAPS.map(m => [m.name, m.note]), 'map', outline); choose('modes', MODES, 'mode');
   initGraphics(); $('load').hidden = true; $('setup').hidden = false;
-  window.apexTest = {face, hub, useSpot, leaveSpot, hubTab: (s, i) => { hubTab = i; hubPanel(s); }, wear: a => { a.forEach(([o, c]) => { C._setOwnedMask(o, -1); C._tryOn(o, c); }); dressMe(); }, at: (x, y, yaw) => C._hubPlace(x, y, yaw), core: () => C, state: () => hs, hubStep: (s, f, r, q) => { for (let t = 0; t < s; t += 1 / 60) C._hubTick(1 / 60, f, r, q ? 1 : 0); }, camera: () => camera, garage, sit, look: (a, h) => { seat.a = a; seat.h = h; orbit.idle = -1e9; }, dress: a => { a.forEach(([o, c]) => C._setLook(OPT[o], c)); if (inShop) { dressShop(); drawPanel(); } }, tab: t => { tab = t; drawPanel(); }, play, pick, keys, step: (s, i) => { for (let t = 0; t < s; t += 1 / 30) C._tick(1 / 30, ...i); }, setCam: c => cam = c, view: v => testView = v, car: () => cars[0].o, info: () => renderer.info, sample: (s, y) => { const p = C._roadPoint(s, y) >> 2; return Array.from(C.HEAPF32.subarray(p, p + 3)); }};
+  window.apexTest = {face, hub, useSpot, leaveSpot, hubTab: (s, i) => { hubTab = i; hubPanel(s); }, wear: a => { a.forEach(([o, c]) => { C._setOwnedMask(o, -1); C._tryOn(o, c); }); dressMe(); }, at: (x, y, yaw) => C._hubPlace(x, y, yaw), core: () => C, state: () => hs, hubStep: (s, f, r, q) => { for (let t = 0; t < s; t += 1 / 60) C._hubTick(1 / 60, f, r, q ? 1 : 0); }, camera: () => camera, garage, sit, look: (a, h) => { seat.a = a; seat.h = h; orbit.idle = -1e9; }, dress: a => { a.forEach(([o, c]) => C._setLook(OPT[o], c)); if (inShop) { dressShop(); drawPanel(); } }, tab: t => { showTab(t); drawPanel(); }, strip: (s, name) => { showTab('Parts'); strip = s; dressShop(); shop.lift = 1; raise(); if (name) inspect(PIECES.find(p => p[0] === name)); drawPanel(); }, play, pick, keys, step: (s, i) => { for (let t = 0; t < s; t += 1 / 30) C._tick(1 / 30, ...i); }, setCam: c => cam = c, view: v => testView = v, car: () => cars[0].o, info: () => renderer.info, sample: (s, y) => { const p = C._roadPoint(s, y) >> 2; return Array.from(C.HEAPF32.subarray(p, p + 3)); }};
 } catch (e) { $('load').textContent = 'The preview could not start here: ' + e.message + '. A desktop browser with WebGL 2 is needed.'; }

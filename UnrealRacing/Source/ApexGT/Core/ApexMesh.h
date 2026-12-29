@@ -23,6 +23,7 @@ enum class Mat : uint8_t
 	Hood, Stripe, Sash,
 	Trim, Dial, // cabin colour and instrument light, set per car
 	Skin, Lip, Hair, Top, TopTrim, Bottoms, Shoe, Sole, Hat, Thread, Eye, Iris, // people, coloured per outfit
+	Lens, RedLens, Chrome, Cast, Amber, Copper, LitPlastic, // clear and red lamp covers, reflectors, cast metal, indicators, pipes, fluid tanks
 	Count
 };
 constexpr int kMatCount = int(Mat::Count);
@@ -194,6 +195,7 @@ struct Mesh
 #include "ApexGarage.h"
 namespace apex { struct ProfilePoint { double x, z; }; } // a point on a side profile
 #include "ApexCabin.h"
+#include "ApexParts.h"
 namespace apex
 {
 
@@ -419,7 +421,7 @@ public:
 	 * Bodywork of one of the original cars. Panels are lofted through creases, and every vent, lamp and
 	 * shut line is cut into the surface along the grid, so edges stay clean and catch real shadows.
 	 */
-	static Mesh body(const VehicleParams& p, int model = 0)
+	static Mesh body(const VehicleParams& p, int model = 0, bool cabin = true)
 	{
 		Mesh m;
 		const Shape& S = shape(model);
@@ -656,7 +658,7 @@ public:
 			for (size_t i = 0; i < a.v.size(); ++i) b.add(a.v[i] - Z * .006, a.uv[2 * i], a.uv[2 * i + 1]);
 			for (int i : a.idx) b.idx.push_back(base + i);
 		}
-		cockpit(m, cg, model);
+		if (cabin) cockpit(m, cg, model);
 
 		// Slim rolled lip around each wheel opening.
 		for (int side = -1; side <= 1; side += 2)
@@ -729,6 +731,8 @@ public:
 		m.finish();
 		return m;
 	}
+
+	static CarParts::Fit partsFit(const VehicleParams& p, int model) { const Shape& S = shape(model); auto tower = [&](double x) { return std::min(.690, S.fender(S.grid(x)) - .13); }; return {S.front(), S.rear(), S.nose, S.tail, p.cgHeight, p.halfTrack, std::min(tower(S.front()), S.valley(S.grid(S.front())) - .07), tower(S.rear())}; }
 
 	/** Height of the cabin shell above a point, body coordinates with the ground at zero. */
 	static double shellTop(int model, double x, double y)

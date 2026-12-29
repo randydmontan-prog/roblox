@@ -122,12 +122,16 @@ EMSCRIPTEN_KEEPALIVE float* hubPose(int who)
 	for (const Joint& j : Avatar::pose(who < 0 ? trial : Hub::walker(who), who < 0 ? hub.motion() : hub.walkerMotion(who))) { const Vec3 p = Vec3(w.x, w.y, 0) + turn.rotate(j.at); const Quat q = turn * j.turn; for (double f : {p.x, p.z, p.y, -q.x, -q.z, -q.y, q.w}) buf.push_back(float(f)); }
 	return buf.data();
 }
+static Mesh cabinOnly(const VehicleParams& p, int model) { Mesh m; CarMesh::cockpit(m, chassis(model).cgHeight + 0 * p.mass, model); m.finish(); return m; }
+EMSCRIPTEN_KEEPALIVE double engineX(int model) { return CarParts::engine(model).x; }
+EMSCRIPTEN_KEEPALIVE const char* engineName(int model) { return CarParts::engine(model).name; }
 /** One car part: 0 body(model), 1 wing(model, kind), 2 kit(model, kind), 3 wheel(style, left), 4 caliper(-, left), 5 garage, 6 steering wheel(model),
-    7 player part(part), 8 person(index), 9 stroller part(index, part), 10 hub, 11 basketball. */
+    7 player part(part), 8 person(index), 9 stroller part(index, part), 10 hub, 11 basketball,
+    12 running gear(model), 13 engine(model), 14 engine internals(model), 15 body without its cabin(model), 16 cabin(model). */
 EMSCRIPTEN_KEEPALIVE int buildPart(int what, int a, int b)
 {
 	const VehicleParams p; meshes.clear();
-	meshes.push_back(what == 0 ? CarMesh::body(p, a) : what == 1 ? CarMesh::wing(p, a, b) : what == 2 ? CarMesh::kit(p, a, b) : what == 3 ? CarMesh::wheel(p, b != 0, a) : what == 4 ? CarMesh::caliper(b != 0) : what == 6 ? CarMesh::steering(a) : what == 7 ? Avatar::part(trial, a, 1, &scan) : what == 8 ? Hub::standing(a) : what == 9 ? Avatar::part(Hub::walker(a), b, .6) : what == 10 ? Hub::place() : what == 11 ? Hub::ballMesh() : Showroom::room());
+	meshes.push_back(what == 0 ? CarMesh::body(p, a) : what == 1 ? CarMesh::wing(p, a, b) : what == 2 ? CarMesh::kit(p, a, b) : what == 3 ? CarMesh::wheel(p, b != 0, a) : what == 4 ? CarMesh::caliper(b != 0) : what == 6 ? CarMesh::steering(a) : what == 7 ? Avatar::part(trial, a, 1, &scan) : what == 8 ? Hub::standing(a) : what == 9 ? Avatar::part(Hub::walker(a), b, .6) : what == 10 ? Hub::place() : what == 11 ? Hub::ballMesh() : what == 12 ? CarParts::chassis(CarMesh::partsFit(p, a), a) : what == 13 ? CarParts::motor(CarMesh::partsFit(p, a), a) : what == 14 ? CarParts::internals(CarMesh::partsFit(p, a), a) : what == 15 ? CarMesh::body(p, a, false) : what == 16 ? cabinOnly(p, a) : Showroom::room());
 	return 1;
 }
 /** The circuit. Returns the number of chunks. */

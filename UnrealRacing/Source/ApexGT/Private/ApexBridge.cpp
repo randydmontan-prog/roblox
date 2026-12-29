@@ -93,6 +93,13 @@ namespace
 		{TEXT("M_Surface"), TEXT("C98B3E"), 0.80f, 0.00f, nullptr, 0},     // Thread
 		{TEXT("M_Surface"), TEXT("CFC8BE"), 0.08f, 0.00f, nullptr, 0},     // Eye
 		{TEXT("M_Surface"), TEXT("6A4526"), 0.08f, 0.00f, nullptr, 0},     // Iris
+		{TEXT("M_Lens"), TEXT("FFFFFF"), 0.03f, 0.00f, nullptr, 0},        // Lens
+		{TEXT("M_Lens"), TEXT("B00408"), 0.04f, 0.00f, nullptr, 0},        // RedLens
+		{TEXT("M_Surface"), TEXT("E6E8EA"), 0.07f, 1.00f, nullptr, 0},     // Chrome
+		{TEXT("M_Surface"), TEXT("9C9D9E"), 0.52f, 0.85f, nullptr, 0},     // Cast
+		{TEXT("M_Surface"), TEXT("7A3A06"), 0.25f, 0.00f, TEXT("FF7A10"), 2}, // Amber
+		{TEXT("M_Surface"), TEXT("B8744A"), 0.30f, 1.00f, nullptr, 0},     // Copper
+		{TEXT("M_Surface"), TEXT("D9D6C6"), 0.45f, 0.00f, nullptr, 0},     // LitPlastic
 	};
 	static_assert(UE_ARRAY_COUNT(Looks) == apex::kMatCount, "Every apex::Mat needs a look");
 
