@@ -31,6 +31,10 @@ Cash, clothes, outfit and the drink are saved.
 - `Core/ApexHub.h`: the place itself, solid blocks, walking, camera, drinks and both mini-games.
 - `Private/ApexHubScene`: shows all that in Unreal. `ApexGameMode::HubInput` reads the controls.
 
+![[avatar.jpg]]
+
+**How clothes get their detail:** each garment has a `Fold` function (metres outwards at a height and angle) that the mesh, seams, stitches and pockets all follow. `shadeCreases` then darkens valleys and overlaps into vertex colour red, and puts denim fade into green.
+
 **To add a garment:** add its name to the enum and to `choiceName`, raise the count in `choices`, give it a price in `Wardrobe::price`, and shape it in `Avatar::part`. Both versions of the game list it by themselves. Append new garments at the end, because saves store the position in the list.
 
 **Walking:** the planted foot moves back exactly as fast as the body moves on, and the hip and knee are solved from it, so feet do not slide. A test measures this.
@@ -38,7 +42,8 @@ Cash, clothes, outfit and the drink are saved.
 ## Limits
 
 - People are jointed from rigid parts, not a skinned skeleton. Elbows and knees overlap rather than stretch, and faces do not move.
-- In Unreal, skin and cloth use the general surface material. For close-ups, Epic's *Subsurface Profile* shading for skin and *Cloth* shading for fabric would look better.
+- In Unreal, `M_Skin` lets light through and `M_Cloth` draws knit, weave, leather, shell, fleece or hair, chosen by `Outfit::fabric`. Neither has been compiled in the editor yet. Epic's *Subsurface Profile* and a strand groom would still beat them up close.
+- The player is about 200,000 triangles; people in the background are built from the same code at 60 % density and shelf stock at 36 % (`Avatar::density`).
 - For film-quality people, use MetaHuman (free with Unreal) and keep `Outfit` and `Wardrobe` for the shop rules.
 
 ![[hub.jpg]]

@@ -417,7 +417,7 @@ TArray<FString> UApexBakeLibrary::BakeShared()
 	Out.Add(BakeOne(SharedPath(TEXT("HubBall")), apex::Hub::ballMesh(), false));
 	for (int32 I = 0; I < int32(apex::Hub::people().size()); ++I) Out.Add(BakeOne(SharedPath(FString::Printf(TEXT("Person%d"), I)), apex::Hub::standing(I), false));
 	for (int32 Who = 0; Who < apex::Hub::kWalkers; ++Who)
-		for (int32 I = 0; I < apex::Avatar::kParts; ++I) Out.Add(BakeOne(SharedPath(FString::Printf(TEXT("Stroller%d_%d"), Who, I)), apex::Avatar::part(apex::Hub::walker(Who), I), false));
+		for (int32 I = 0; I < apex::Avatar::kParts; ++I) Out.Add(BakeOne(SharedPath(FString::Printf(TEXT("Stroller%d_%d"), Who, I)), apex::Avatar::part(apex::Hub::walker(Who), I, 0.6), false));
 	for (int32 K = 0; K < apex::TrackMesh::kPlantKinds; ++K) Out.Add(BakeOne(SharedPath(FString::Printf(TEXT("Plant%d"), K)), apex::TrackMesh::plant(K), false));
 	for (int32 V = 0; V < 4; ++V) Out.Add(BakeOne(SharedPath(FString::Printf(TEXT("Tuft%d"), V)), apex::TrackMesh::grassTuft(5 + V), false));
 #endif

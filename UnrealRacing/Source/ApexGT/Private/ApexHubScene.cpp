@@ -3,6 +3,7 @@
 #include "ApexBridge.h"
 #include "Camera/CameraComponent.h"
 #include "Components/PointLightComponent.h"
+#include "Components/SpotLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -44,6 +45,21 @@ AApexHubScene::AApexHubScene()
 		L->SetCastShadows(Lamps.Num() < 5); // the shop interiors; the sun or moon grounds everyone outside
 		Lamps.Add(L);
 	}
+	auto Fitting = [this](const TCHAR* Name, int32 Colour, float Lumens)
+	{
+		USpotLightComponent* L = CreateDefaultSubobject<USpotLightComponent>(Name);
+		L->SetupAttachment(Quay);
+		L->SetIntensityUnits(ELightUnits::Lumens);
+		L->SetIntensity(Lumens);
+		L->SetAttenuationRadius(700.f);
+		L->SetInnerConeAngle(16.f);
+		L->SetOuterConeAngle(26.f);
+		L->SetLightColor(Tint(Colour));
+		L->SetVisibility(false);
+		return L;
+	};
+	Key = Fitting(TEXT("Key"), 0xFFE9D2, 2600.f);
+	Edge = Fitting(TEXT("Edge"), 0xA9C8FF, 1900.f);
 	Camera = CreateDefaultSubobject<UCameraComponent>(TEXT("Camera"));
 	Camera->SetupAttachment(Quay);
 }
@@ -55,6 +71,8 @@ void AApexHubScene::Paint(UStaticMeshComponent* Piece, const TArray<apex::Mat>& 
 		UMaterialInstanceDynamic* M = ApexBridge::MakeMaterial(this, Kinds[I]);
 		const int32 Colour = Outfit.colour(Kinds[I]);
 		if (Colour >= 0) M->SetVectorParameterValue(TEXT("Color"), Tint(Colour));
+		// Which weave or grain M_Cloth draws: apex::Outfit::Knit and so on; 6 is hair.
+		M->SetScalarParameterValue(TEXT("Kind"), Kinds[I] == apex::Mat::Hair ? 6.f : float(Outfit.fabric(Kinds[I])));
 		Piece->SetMaterial(I, M);
 	}
 }
@@ -79,7 +97,7 @@ void AApexHubScene::Build()
 	{
 		const int32 Who = I / apex::Avatar::kParts, Part = I % apex::Avatar::kParts;
 		const apex::Outfit Look = apex::Hub::walker(Who);
-		Strollers[I]->SetStaticMesh(ApexBridge::SharedMesh(this, FString::Printf(TEXT("Stroller%d_%d"), Who, Part), [&Look, Part] { return apex::Avatar::part(Look, Part); }, Kinds));
+		Strollers[I]->SetStaticMesh(ApexBridge::SharedMesh(this, FString::Printf(TEXT("Stroller%d_%d"), Who, Part), [&Look, Part] { return apex::Avatar::part(Look, Part, 0.6); }, Kinds));
 		Paint(Strollers[I], Kinds, Look);
 	}
 }
@@ -87,11 +105,18 @@ void AApexHubScene::Build()
 void AApexHubScene::Dress(const apex::Outfit& Outfit)
 {
 	Worn = Outfit;
-	TArray<apex::Mat> Kinds;
+	Shapes.SetNum(Player.Num());
+	const bool bFirst = PartKinds.Num() == 0;
+	PartKinds.SetNum(Player.Num());
 	for (int32 I = 0; I < Player.Num(); ++I)
 	{
-		Player[I]->SetStaticMesh(ApexBridge::MakeStaticMesh(this, apex::Avatar::part(Outfit, I), Kinds));
-		Paint(Player[I], Kinds, Outfit);
+		const int32 Shape = apex::Avatar::shapeKey(Outfit, I);
+		if (bFirst || Shapes[I] != Shape) // a new colour needs no new mesh
+		{
+			Player[I]->SetStaticMesh(ApexBridge::MakeStaticMesh(this, apex::Avatar::part(Outfit, I), PartKinds[I]));
+			Shapes[I] = Shape;
+		}
+		Paint(Player[I], PartKinds[I], Outfit);
 	}
 }
 
@@ -121,6 +146,16 @@ void AApexHubScene::Step(float DeltaSeconds, double Ahead, double Right, bool bR
 	if (Visit.busy >= 0) Eye = Eye - Facing.GetRightVector() * (FVector::Dist(ApexBridge::ToUE(V.target), Eye) * Half * 0.38);
 	Camera->SetRelativeLocationAndRotation(Eye, Facing);
 	Camera->SetFieldOfView(float(FMath::RadiansToDegrees(2.0 * FMath::Atan(Half))));
+	const bool bFitting = Visit.busy == 0 || Visit.busy == 1; // clothes shop, barber
+	Key->SetVisibility(bFitting);
+	Edge->SetVisibility(bFitting);
+	if (bFitting)
+	{
+		const apex::Vec3 Me(Visit.x, Visit.y, 0), To = apex::Vec3(V.at.x - Visit.x, V.at.y - Visit.y, 0).norm(), Side(-To.y, To.x, 0), Chest(Visit.x, Visit.y, 1.15);
+		auto Aim = [&Chest](USpotLightComponent* L, const apex::Vec3& At) { L->SetRelativeLocationAndRotation(ApexBridge::ToUE(At), (ApexBridge::ToUE(Chest) - ApexBridge::ToUE(At)).GetSafeNormal().ToOrientationQuat()); };
+		Aim(Key, Me + To * 1.5 + Side * 1.9 + apex::Vec3(0, 0, 2.75));
+		Aim(Edge, Me - To * 1.5 - Side * 1.5 + apex::Vec3(0, 0, 2.70));
+	}
 	const bool bFace = Visit.busy < 0 && FVector::Dist2D(ApexBridge::ToUE(V.at), ApexBridge::ToUE(apex::Vec3(Visit.x, Visit.y, 0))) < 75.0;
 	for (UStaticMeshComponent* P : Player) P->SetVisibility(!bFace); // backed against a wall: do not look through the head
 }
@@ -129,4 +164,5 @@ void AApexHubScene::SetOpen(bool bOpen)
 {
 	SetActorHiddenInGame(!bOpen);
 	for (UPointLightComponent* L : Lamps) L->SetVisibility(bOpen);
+	if (!bOpen) { Key->SetVisibility(false); Edge->SetVisibility(false); }
 }

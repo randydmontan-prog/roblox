@@ -7,6 +7,7 @@
 
 class UCameraComponent;
 class UPointLightComponent;
+class USpotLightComponent;
 class UStaticMeshComponent;
 
 /**
@@ -41,6 +42,10 @@ private:
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Strollers; // the same, one stroller after another
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> People;
 	UPROPERTY() TArray<TObjectPtr<UPointLightComponent>> Lamps;
+	UPROPERTY() TObjectPtr<USpotLightComponent> Key;  // fitting-room lights: warm from one side,
+	UPROPERTY() TObjectPtr<USpotLightComponent> Edge; // cool from behind
 	UPROPERTY() TObjectPtr<UCameraComponent> Camera;
 	apex::Outfit Worn;
+	TArray<int32> Shapes;               // apex::Avatar::shapeKey of each player part now built
+	TArray<TArray<apex::Mat>> PartKinds; // and the materials on it
 };

@@ -27,7 +27,7 @@ static void hubTests()
 			for (int p = 0; p < Avatar::kParts; ++p) { const Mesh m = Avatar::part(f, p); look(m); n += m.triangles(); double a = 0; for (const MeshPart& q : m.part) for (const Vec3& v : q.v) a += v.x * 3 + std::fabs(v.y) * 5 + v.z * 7; sum += std::to_string(a) + ","; }
 			kinds.insert(std::to_string(o) + sum); tris = std::max(tris, double(n)); ++faces;
 		}
-		within("outfit pieces: bad vertices, normals, indices", bad, 0, 0); within("garments and styles that look different", double(kinds.size()) - faces, 0, 0); within("heaviest figure (triangles)", tris, 20000, 130000);
+		within("outfit pieces: bad vertices, normals, indices", bad, 0, 0); within("garments and styles that look different", double(kinds.size()) - faces, 0, 0); within("heaviest figure (triangles)", tris, 20000, 290000);
 		for (int act = 0; act < Motion::ActCount; ++act) for (double speed : {0.0, 1.5, 4.4}) for (int k = 0; k < 8; ++k)
 		{
 			if (speed > 0 && act) continue;

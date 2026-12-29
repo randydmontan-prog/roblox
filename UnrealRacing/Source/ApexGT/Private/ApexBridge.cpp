@@ -81,15 +81,18 @@ namespace
 		{TEXT("M_Paint"), TEXT("E0341F"), 0.28f, 0.45f, nullptr, 0},       // Sash
 		{TEXT("M_Surface"), TEXT("4A4D55"), 0.70f, 0.00f, nullptr, 0},     // Trim
 		{TEXT("M_Surface"), TEXT("202428"), 0.40f, 0.00f, TEXT("DCEBFF"), 6},  // Dial
-		{TEXT("M_Surface"), TEXT("BE8A62"), 0.48f, 0.00f, nullptr, 0},     // Skin
-		{TEXT("M_Surface"), TEXT("9A5A48"), 0.40f, 0.00f, nullptr, 0},     // Lip
-		{TEXT("M_Surface"), TEXT("2E1F16"), 0.55f, 0.00f, nullptr, 0},     // Hair
-		{TEXT("M_Surface"), TEXT("E6E4DE"), 0.88f, 0.00f, nullptr, 0},     // Top
-		{TEXT("M_Surface"), TEXT("25272B"), 0.88f, 0.00f, nullptr, 0},     // TopTrim
-		{TEXT("M_Surface"), TEXT("2F4566"), 0.90f, 0.00f, nullptr, 0},     // Bottoms
-		{TEXT("M_Surface"), TEXT("E6E4DE"), 0.65f, 0.00f, nullptr, 0},     // Shoe
+		{TEXT("M_Skin"), TEXT("BE8A62"), 0.48f, 0.00f, nullptr, 0},     // Skin
+		{TEXT("M_Skin"), TEXT("9A5A48"), 0.40f, 0.00f, nullptr, 0},     // Lip
+		{TEXT("M_Cloth"), TEXT("2E1F16"), 0.55f, 0.00f, nullptr, 0},     // Hair
+		{TEXT("M_Cloth"), TEXT("E6E4DE"), 0.88f, 0.00f, nullptr, 0},     // Top
+		{TEXT("M_Cloth"), TEXT("25272B"), 0.88f, 0.00f, nullptr, 0},     // TopTrim
+		{TEXT("M_Cloth"), TEXT("2F4566"), 0.90f, 0.00f, nullptr, 0},     // Bottoms
+		{TEXT("M_Cloth"), TEXT("E6E4DE"), 0.65f, 0.00f, nullptr, 0},     // Shoe
 		{TEXT("M_Surface"), TEXT("E9E6DF"), 0.75f, 0.00f, nullptr, 0},     // Sole
-		{TEXT("M_Surface"), TEXT("B3261E"), 0.85f, 0.00f, nullptr, 0},     // Hat
+		{TEXT("M_Cloth"), TEXT("B3261E"), 0.85f, 0.00f, nullptr, 0},     // Hat
+		{TEXT("M_Surface"), TEXT("C98B3E"), 0.80f, 0.00f, nullptr, 0},     // Thread
+		{TEXT("M_Surface"), TEXT("CFC8BE"), 0.08f, 0.00f, nullptr, 0},     // Eye
+		{TEXT("M_Surface"), TEXT("6A4526"), 0.08f, 0.00f, nullptr, 0},     // Iris
 	};
 	static_assert(UE_ARRAY_COUNT(Looks) == apex::kMatCount, "Every apex::Mat needs a look");
 
@@ -149,7 +152,7 @@ int32 ApexBridge::Upload(UProceduralMeshComponent* Target, const apex::Mesh& Sou
 			const FVector N = DirToUE(P.n[I]);
 			Normals.Add(N);
 			UVs.Add(FVector2D(P.uv[2 * I], P.uv[2 * I + 1]));
-			Colors.Add(FLinearColor(P.shade.empty() ? 0.f : float(P.shade[I]), 0.f, 0.f, 1.f));
+			Colors.Add(FLinearColor(P.shade.empty() ? 0.f : FMath::Max(0.f, float(P.shade[I])), P.shade.empty() ? 0.f : FMath::Max(0.f, -float(P.shade[I])), 0.f, 1.f)); // red darkens, green is wear
 			const FVector Side = FMath::Abs(N.X) < 0.9 ? FVector::XAxisVector : FVector::YAxisVector;
 			Tangents.Add(FProcMeshTangent((Side - N * (Side | N)).GetSafeNormal(), false));
 		}
@@ -199,8 +202,9 @@ UStaticMesh* ApexBridge::MakeStaticMesh(UObject* Outer, const apex::Mesh& Source
 			Builder.SetInstanceUV(Id, FVector2D(P.uv[2 * I], P.uv[2 * I + 1]), 0);
 			// The mesh build stores colours as sRGB; undo that here so materials read back the same number.
 			const float Shade = P.shade.empty() ? 0.f : FMath::Clamp(float(P.shade[I]), 0.f, 1.f);
-			const FLinearColor Stored = FLinearColor::FromSRGBColor(FColor(uint8(FMath::RoundToInt32(Shade * 255.f)), 0, 0));
-			Builder.SetInstanceColor(Id, FVector4f(Stored.R, 0.f, 0.f, 1.f));
+			const float Worn = P.shade.empty() ? 0.f : FMath::Clamp(-float(P.shade[I]), 0.f, 1.f); // cloth rubbed lighter
+			const FLinearColor Stored = FLinearColor::FromSRGBColor(FColor(uint8(FMath::RoundToInt32(Shade * 255.f)), uint8(FMath::RoundToInt32(Worn * 255.f)), 0));
+			Builder.SetInstanceColor(Id, FVector4f(Stored.R, Stored.G, 0.f, 1.f));
 			Corners.Add(Id);
 		}
 		for (size_t I = 0; I + 2 < P.idx.size(); I += 3)

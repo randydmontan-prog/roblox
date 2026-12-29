@@ -45,7 +45,7 @@ const M = [['#c01818', .28, .35], ['#f2f2f2', .3, .1], ['#111214', .5, .2], ['#0
   ['#8d8583', .95, 0], ['#cdb89a', 1, 0], ['#8d7468', 1, 0], ['#0f3a56', .08, .2], ['#d3a591', .8, 0], ['#a8bdb0', .8, 0], ['#e2d4b6', .8, 0], ['#401028', .4, 0, '#ff2f92'], ['#08333a', .4, 0, '#22e0ff'], ['#443010', .4, 0, '#ffc070'], ['#4a3a22', .4, 0, '#ffb860'], ['#476b3a', .95, 0],
   ['#303134', .95, 0], ['#121315', .97, 0], ['#6b5a45', 1, 0], ['#75685a', .9, 0], ['#0d0e10', .85, 0], ['#ffffff', .75, 0], ['#ffffff', .8, 0], ['#5f7462', 1, 0],
   ['#94857d', .9, 0], ['#b5a890', .8, 0], ['#8f8a81', .8, 0], ['#2a2a2a', .92, 0, '#ffffff'], ['#d09a2a', .6, 0], ['#70402f', .85, 0], ['#c01818', .28, .35], ['#c01818', .28, .35], ['#c01818', .28, .35], ['#4a4d55', .72, 0], ['#202428', .4, 0, '#dcebff'],
-  ['#be8a62', .5, 0], ['#9a5a48', .42, 0], ['#2e1f16', .55, 0], ['#e6e4de', .85, 0], ['#25272b', .85, 0], ['#2f4566', .88, 0], ['#e6e4de', .7, 0], ['#e9e6df', .75, 0], ['#b3261e', .85, 0]];
+  ['#be8a62', .5, 0], ['#9a5a48', .42, 0], ['#2e1f16', .55, 0], ['#e6e4de', .85, 0], ['#25272b', .85, 0], ['#2f4566', .88, 0], ['#e6e4de', .7, 0], ['#e9e6df', .75, 0], ['#b3261e', .85, 0], ['#c98b3e', .8, 0], ['#e9e4dc', .1, 0], ['#6a4526', .1, 0]];
 const GLOW = {4: 1.6, 5: 1.4, 32: 2.4, 33: 2.2, 34: 3, 35: .7, 48: 1.15, 55: 1.1};
 
 const coarse = matchMedia('(pointer:coarse)').matches;
@@ -555,22 +555,40 @@ addEventListener('keydown', e => { if (inShop && e.code === 'Escape') garage(fal
 // ---- Tidewater Row: walk about, dress, play. Rules, walking and camera live in the C++ core. ----
 let inHub = false, fromHub = false, place = null, me = null, hubCar = null, hs = [], hubTab = 0, hubDrag = {}, stick = [0, 0], drawn = '', hubPad = [];
 const SPOT = {clothes: 0, studio: 1, cafe: 2, arcade: 3, court: 4, garage: 5, race: 6}, tints = {};
-// Skin and cloth: soft light, fine weave and slight colour variation, no texture files.
-function person(kind, hexed) {
-  const key = kind + hexed; if (tints[key]) return tints[key];
-  const skin = kind === 56 || kind === 57, hair = kind === 58, shoe = kind === 62 || kind === 63;
-  const o = new T.MeshPhysicalMaterial({color: hexed, roughness: skin ? .50 : hair ? .48 : shoe ? .6 : .88, sheen: skin ? .12 : hair || shoe ? 0 : .55, sheenRoughness: .5, sheenColor: skin ? '#ff9a7a' : '#ffffff', envMapIntensity: skin ? .8 : 1});
-  if (!skin) o.sheenColor.set(hexed).lerp(new T.Color('#fff'), .35);
+// Skin, hair and cloth. The mesh carries folds, sewing and crease shading; this adds what is finer than its triangles.
+const HEIGHT = [ // metres of relief, from the surface point p and the size of a pixel on it, px
+  'float h=(crest(fbm(p*vec3(26.,19.,26.))))*.0017+(sin(p.y*2900.)*sin(atan(p.z,p.x)*260.))*.00012*fine(.0022);', // knit
+  'float h=(crest(fbm(p*vec3(30.,22.,30.))))*.0030+sin((p.y+p.x*.6+p.z*.6)*3400.)*.00012*fine(.0018)+n3(p*vec3(900.,120.,900.))*.0002*fine(.0016);', // woven
+  'float h=pow(crest(fbm(p*vec3(34.,27.,34.))),2.)*.0026+(crest(n3(p*420.)))*.00030*fine(.0024);', // leather
+  'float h=pow(crest(fbm(p*vec3(38.,24.,38.))),2.)*.0040+pow(crest(n3(p*95.)),3.)*.0007;', // shell
+  'float h=(crest(fbm(p*vec3(20.,16.,20.))))*.0032+n3(p*620.)*.0005*fine(.0016);', // fleece
+  'float h=fbm(p*190.)*.00042+n3(p*1300.)*.00016*fine(.0008);', // skin
+  'float h=n3(vec3(p.x*900.,p.y*70.,p.z*900.))*.0011*fine(.0011)+n3(vec3(p.x*260.,p.y*22.,p.z*260.))*.0022;']; // hair
+function person(kind, hexed, fabric) {
+  const skin = kind === 56 || kind === 57, hair = kind === 58, eye = kind >= 66, sort = skin ? 5 : hair ? 6 : fabric, key = [kind, hexed, sort]; if (tints[key]) return tints[key];
+  if (eye) return tints[key] = new T.MeshPhysicalMaterial({color: hexed, roughness: .12, clearcoat: 1, clearcoatRoughness: .03, envMapIntensity: 1.1});
+  const rough = [.92, .88, .46, .50, .95, .47, .46][sort], o = new T.MeshPhysicalMaterial({color: hexed, roughness: kind === 57 ? .36 : rough, sheen: [.5, .3, 0, .1, .9, .10, 0][sort], sheenRoughness: sort === 4 ? .7 : .45, envMapIntensity: .9});
+  if (sort === 2 || sort === 3) { o.clearcoat = sort === 2 ? .25 : .12; o.clearcoatRoughness = .38; }
+  o.sheenColor.set(skin ? '#ff9a7a' : hexed).lerp(new T.Color('#fff'), skin ? 0 : .30);
   o.onBeforeCompile = s => {
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vO;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvO=position;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vO;' + NOISE).replace('#include <color_fragment>', `#include <color_fragment>
-float nearK=smoothstep(1.4,.5,length(vViewPosition));
-${skin ? 'diffuseColor.rgb*=mix(vec3(1.),vec3(1.05,.94,.91),fbm(vO*34.));diffuseColor.rgb*=1.-.06*nearK*n3(vO*900.);' : hair ? 'diffuseColor.rgb*=.62+.62*n3(vec3(vO.x*60.,vO.y*420.,vO.z*60.));' : shoe ? 'diffuseColor.rgb*=.90+.18*fbm(vO*40.);' : 'float weave=sin(vO.y*2600.)*sin(vO.z*2600.);diffuseColor.rgb*=(.86+.24*fbm(vO*16.))*(1.+.07*nearK*weave);'}`)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n' + (skin ? 'roughnessFactor*=.86+.30*n3(vO*120.);' : ''));
-  }; o.customProgramCacheKey = () => 'person' + (skin ? 1 : hair ? 2 : shoe ? 3 : 0);
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vO;varying float vS;attribute float shade;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvO=position;vS=shade;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
+varying vec3 vO;varying float vS;${NOISE}
+float px;float fine(float wave){return 1.-smoothstep(wave*.18,wave*.5,px);}
+float crest(float n){return max(0.,1.-abs(2.*n-1.));}
+float relief(vec3 o){vec3 p=o+.006*sin(o.yzx*70.+o.zxy*31.);${sort < 5 ? 'p=mat3(.80,.36,-.48,-.60,.48,-.64,0.,.80,.60)*p;' : ''}${HEIGHT[sort]}return h;}`).replace('#include <color_fragment>', `#include <color_fragment>
+px=length(fwidth(vO));float dip=clamp(vS,0.,1.),worn=clamp(-vS,0.,1.);
+${skin ? 'diffuseColor.rgb*=mix(vec3(1.),vec3(1.07,.93,.90),fbm(vO*30.));diffuseColor.rgb*=mix(vec3(1.),vec3(.52,.33,.28),dip);diffuseColor.rgb*=1.-.10*smoothstep(.62,.8,n3(vO*520.))*fine(.002);'
+  : hair ? 'float strand=n3(vec3(vO.x*700.,vO.y*50.,vO.z*700.));diffuseColor.rgb*=.55+.85*strand;diffuseColor.rgb*=1.-.75*dip;diffuseColor.rgb+=diffuseColor.rgb*worn*.5;'
+  : `float mott=fbm(vO*vec3(24.,14.,24.));diffuseColor.rgb*=.84+.30*mott;diffuseColor.rgb*=1.-.68*dip;diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*1.35+vec3(.05,.055,.06),worn*${sort === 1 || sort === 2 ? '.75' : '.30'});${sort === 1 ? 'diffuseColor.rgb*=.90+.20*n3(vO*vec3(700.,60.,700.));' : sort === 0 || sort === 4 ? 'diffuseColor.rgb*=.94+.12*n3(vO*vec3(380.,260.,380.));' : ''}`}`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+{float h=relief(vO),hx=relief(vO+dFdx(vO))-h,hy=relief(vO+dFdy(vO))-h;vec3 sx=dFdx(-vViewPosition),sy=dFdy(-vViewPosition),r1=cross(sy,normal),r2=cross(normal,sx);float det=dot(sx,r1)*faceDirection;vec3 gr=sign(det)*(hx*r1+hy*r2);vec3 bent=abs(det)*normal-gr*${skin ? '.7' : '1.'};float size=length(bent);if(size>1e-12)normal=bent/size;}`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n' + (skin ? 'roughnessFactor*=.80+.42*n3(vO*85.);' : 'roughnessFactor=clamp(roughnessFactor*(.88+.24*n3(vO*60.)),.05,1.);'))
+      .replace('#include <aomap_fragment>', '#include <aomap_fragment>\nreflectedLight.indirectDiffuse*=1.-.65*dip;reflectedLight.indirectSpecular*=1.-.85*dip;reflectedLight.directSpecular*=1.-.6*dip;');
+  }; o.customProgramCacheKey = () => 'person' + sort;
   return tints[key] = o;
 }
-function clothe(who, list, into) { for (const [g, m] of list) { const c = C._wearColour(who, m), k = new T.Mesh(g, c >= 0 ? person(m, hex(c)) : hubMat(m)); k.castShadow = k.receiveShadow = true; into.add(k); } return into; }
+function clothe(who, list, into) { for (const [g, m] of list) { const c = C._wearColour(who, m), k = new T.Mesh(g, c >= 0 ? person(m, hex(c), C._wearFabric(who, m)) : m === 66 ? person(66, '#cfc8be', 0) : hubMat(m)); k.castShadow = k.receiveShadow = true; into.add(k); } return into; }
 const hubMats = {};
 function hubMat(m) {
   if (hubMats[m]) return hubMats[m]; const e = {4: 1, 32: 4.5, 33: 3.6, 34: 3.6, 35: 1.6, 55: 1}[m]; if (m === 12) return hubMats[m] = new T.MeshStandardMaterial({color: '#a31a16', roughness: .5});
@@ -590,16 +608,22 @@ function buildHub() {
   const dome = L.dome = photoSky(L); sc.fog = new T.Fog(...L.fog); sc.add(dome); lightFromSky(L); sc.userData.dome = dome;
   sun = new T.DirectionalLight(L.sunC, 3.3); sun.castShadow = true; sun.shadow.mapSize.set(coarse ? 1024 : 4096, coarse ? 1024 : 4096); sun.shadow.normalBias = .03; sun.shadow.bias = -.0002; Object.assign(sun.shadow.camera, {left: -30, right: 30, top: 16, bottom: -16, near: 5, far: 130});
   sun.position.set(...L.sun).normalize().multiplyScalar(60); sc.add(sun, sun.target); sc.add(new T.HemisphereLight(...L.hemi));
-  { const p = C._hubLights() >> 2, n = C.HEAPF32[p], a = C.HEAPF32.slice(p + 1, p + 1 + n * 5); for (let i = 0; i < (coarse ? 5 : n); i++) { const [x, y, z, c, w] = a.subarray(i * 5, i * 5 + 5), l = new T.PointLight(c, 30 * w, 11, 1.8); l.position.set(x, y, z); sc.add(l); } }
+  { const p = C._hubLights() >> 2, n = C.HEAPF32[p], a = C.HEAPF32.slice(p + 1, p + 1 + n * 5); for (let i = 0; i < (coarse ? 5 : n); i++) { const [x, y, z, c, w] = a.subarray(i * 5, i * 5 + 5), l = new T.PointLight(c, 30 * w, 11, 1.8); l.position.set(x, y, z); l.userData.full = l.intensity; (sc.userData.lamps ??= []).push(l); sc.add(l); } }
   for (const [g, m] of part(10)) { const k = new T.Mesh(g, hubMat(m)); k.receiveShadow = true; k.castShadow = ![3, 4, 28, 32, 33, 34, 35, 47].includes(m); sc.add(k); }
   for (let i = 0; i < C._peopleCount(); i++) { const o = clothe(i, part(8, i), new T.Group()); o.position.set(C._person(i, 0), 0, C._person(i, 1)); o.rotation.y = -C._person(i, 2); o.userData.turn = o.rotation.y; sc.add(o); (sc.userData.folk ??= []).push(o); }
   const strollers = Array.from({length: C._walkerCount()}, (_, i) => Array.from({length: 13}, (_, p) => { const o = clothe(100 + i, part(9, i, p), new T.Group()); sc.add(o); return o; }));
   const ball = new T.Group(); for (const [g, m] of part(11)) { const k = new T.Mesh(g, m === 50 ? new T.MeshStandardMaterial({color: '#c4581f', roughness: .7}) : mats[m]); k.castShadow = true; ball.add(k); } sc.add(ball);
-  place = {sc, L, dome, sun, strollers, ball, me: null, car: null};
+  // Fitting-room lights: a warm key from one side, a cool edge from behind.
+  const key = new T.SpotLight('#ffe9d2', 0, 9, .42, .7, 1.6), edge = new T.SpotLight('#a9c8ff', 0, 9, .5, .8, 1.6); key.castShadow = true; key.shadow.mapSize.set(coarse ? 1024 : 2048, coarse ? 1024 : 2048); key.shadow.bias = -.0004; key.shadow.normalBias = .006; key.shadow.camera.near = .5; key.shadow.radius = 3; sc.add(key, key.target, edge, edge.target);
+  place = {key, edge, sc, L, dome, sun, strollers, ball, me: null, car: null};
 }
-function dressMe() {
-  if (me) for (const o of me) { place.sc.remove(o); o.traverse(q => q.geometry?.dispose()); }
-  me = Array.from({length: 13}, (_, p) => { const o = clothe(-1, readMesh(['part', 7, p, 0]), new T.Group()); place.sc.add(o); return o; });
+function dressMe() { // only parts whose shape changed are built again
+  me ??= Array.from({length: 13}, () => { const o = new T.Group(); place.sc.add(o); return o; });
+  me.forEach((o, p) => {
+    const key = C._shapeKey(p);
+    if (o.userData.key !== key) { o.userData.key = key; for (const k of o.children) k.geometry.dispose(); o.clear(); clothe(-1, o.userData.list = readMesh(['part', 7, p, 0]), o); return; }
+    o.userData.list.forEach(([, m], i) => { const c = C._wearColour(-1, m); if (c >= 0) o.children[i].material = person(m, hex(c), C._wearFabric(-1, m)); });
+  });
 }
 function hub(on) {
   inHub = on; $('menu').hidden = on || fromHub; $('hub').hidden = !on; keys.clear(); stick = [0, 0]; if (!on) { C._undress(); saveGarage(); return; }
@@ -663,6 +687,9 @@ function hubDraw(dt, now) {
   const p = C._hubState(dt) >> 2; hs = Array.from(C.HEAPF32.subarray(p, p + 29));
   setPose(me, -1); place.strollers.forEach((s, i) => setPose(s, i)); place.ball.position.set(...hs.slice(13, 16));
   scene.userData.folk.forEach((o, i) => { o.rotation.y = o.userData.turn + .035 * Math.sin(now * .0009 + i * 2); o.rotation.z = .006 * Math.sin(now * .0012 + i); });
+  { const fit = hs[1] === 0 || hs[1] === 1, dx = hs[6] - hs[2], dz = hs[8] - hs[4], d = Math.hypot(dx, dz) || 1, ux = dx / d, uz = dz / d, {key, edge} = place; key.intensity = fit ? 15 : 0; edge.intensity = fit ? 15 : 0;
+    for (const l of scene.userData.lamps) l.intensity = l.userData.full * (fit ? .30 : 1); scene.environmentIntensity = fit ? .20 : place.L.env; // darker room, so folds and faces show
+    if (fit) { key.position.set(hs[2] + ux * 1.5 + uz * 1.9, 2.75, hs[4] + uz * 1.5 - ux * 1.9); edge.position.set(hs[2] - ux * 1.5 - uz * 1.5, 2.7, hs[4] - uz * 1.5 + ux * 1.5); for (const l of [key, edge]) l.target.position.set(hs[2], 1.15, hs[4]); } }
   if (hubMats[28]) hubMats[28].userData.t.value = now / 1000;
   camera.position.set(...hs.slice(6, 9)); camera.lookAt(...hs.slice(9, 12)); camera.fov = hs[12]; const w = innerWidth, h = innerHeight, tall = w < h; if (tall) camera.fov *= hs[1] >= 0 ? 1.55 : 1.25;
   if (testView) { camera.position.set(...testView[0]); camera.lookAt(...testView[1]); camera.fov = testView[2]; camera.clearViewOffset(); } else if (hs[1] >= 0) tall ? camera.setViewOffset(w, h, 0, h * .22, w, h) : camera.setViewOffset(w, h, Math.min(400, w * .4) / 2, 0, w, h); else camera.clearViewOffset();

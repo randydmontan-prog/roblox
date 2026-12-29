@@ -22,7 +22,7 @@ enum class Mat : uint8_t
 	Brick, Stone, Paving, Atlas, YellowLine, BikeLane,
 	Hood, Stripe, Sash,
 	Trim, Dial, // cabin colour and instrument light, set per car
-	Skin, Lip, Hair, Top, TopTrim, Bottoms, Shoe, Sole, Hat, // people, coloured per outfit
+	Skin, Lip, Hair, Top, TopTrim, Bottoms, Shoe, Sole, Hat, Thread, Eye, Iris, // people, coloured per outfit
 	Count
 };
 constexpr int kMatCount = int(Mat::Count);
@@ -31,7 +31,7 @@ struct MeshPart
 {
 	std::vector<Vec3> v, n;
 	std::vector<double> uv; // pairs
-	std::vector<double> shade; // per-vertex darkening, 0..1; empty means none
+	std::vector<double> shade; // per-vertex darkening, 0..1; empty means none. Below zero on clothes: worn lighter
 	std::vector<int> idx;
 	int add(const Vec3& p, double u, double w) { v.push_back(p); uv.push_back(u); uv.push_back(w); return int(v.size()) - 1; }
 	void tri(int a, int b, int c) { idx.push_back(a); idx.push_back(b); idx.push_back(c); }

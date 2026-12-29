@@ -32,7 +32,7 @@ def import_textures():
 
 
 # Raise this whenever meshes, material slots or graphs change: older baked content is then rebuilt.
-BAKE_VERSION = 4
+BAKE_VERSION = 5
 STAMP = unreal.Paths.project_content_dir() + "Generated/bake_version.txt"
 
 
@@ -132,6 +132,59 @@ def surface():
     g.out(P.MP_ROUGHNESS, g.hlsl(NOISE + "return saturate(R + D * .28 + (f.fbm(P * .11) - .5) * .12);", 1, R=rough, D=dirt, P=w))
     g.out(P.MP_METALLIC, g.hlsl("return M * (1 - D * .5);", 1, M=metal, D=dirt))
     g.out(P.MP_EMISSIVE_COLOR, g.hlsl("return G * S;", 3, G=g.vector("Glow", 0, 0, 0), S=g.scalar("GlowStrength", 0)))
+    g.done()
+
+
+# Fine relief of people, in metres, by M_Cloth's Kind: knit, woven, leather, shell, fleece, -, hair.
+RELIEF = NOISE + """
+struct R { float crest(float n) { return max(0, 1 - abs(2 * n - 1)); }
+  float at(float3 o, float kind, float near) {
+    float3 p = o + .006 * sin(o.yzx * 70 + o.zxy * 31);
+    if (kind > 5.5) return f.n(float3(o.xy * 900, o.z * 70)) * .0011 * near + f.n(float3(o.xy * 260, o.z * 22)) * .0022;
+    if (kind > 4.5) return f.fbm(p * 190) * .00042 + f.n(p * 1300) * .00016 * near;
+    p = float3(dot(p, float3(.80, .36, -.48)), dot(p, float3(-.60, .48, .64)), dot(p, float3(0, .80, -.60)));
+    if (kind > 3.5) return crest(f.fbm(p * float3(20, 16, 20))) * .0032 + f.n(p * 620) * .0005 * near;
+    if (kind > 2.5) return pow(crest(f.fbm(p * float3(38, 24, 38))), 2) * .0040 + pow(crest(f.n(p * 95)), 3) * .0007;
+    if (kind > 1.5) return pow(crest(f.fbm(p * float3(34, 27, 34))), 2) * .0026 + crest(f.n(p * 420)) * .0003 * near;
+    if (kind > .5) return crest(f.fbm(p * float3(30, 22, 30))) * .0030 + sin((o.z + (o.x + o.y) * .6) * 3400) * .00012 * near;
+    return crest(f.fbm(p * float3(26, 19, 26))) * .0017 + sin(o.z * 2900) * sin((o.x + o.y) * 2900) * .00012 * near; }
+} r;
+"""
+
+
+def person(name, skin):
+    """Skin, or cloth, leather and hair. Vertex red darkens creases and overlaps, green is wear."""
+    g = Graph(name)
+    g.m.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_SUBSURFACE if skin else unreal.MaterialShadingModel.MSM_CLOTH)
+    g.m.set_editor_property("tangent_space_normal", False)
+    # Local space, so the weave stays on the garment while the wearer moves.
+    w, n, v = g.node("LocalPosition"), g.node("VertexNormalWS"), g.node("VertexColor")
+    col, rough, depth = g.vector("Color", .5, .5, .5), g.scalar("Roughness", .5), g.node("PixelDepth")
+    kind = g.node("Constant", r=5) if skin else g.scalar("Kind", 1)
+    ways = unreal.MaterialVectorCoordTransformSource, unreal.MaterialVectorCoordTransform
+    local = g.node("Transform", transform_source_type=ways[0].TRANSFORMSOURCE_WORLD, transform_type=ways[1].TRANSFORM_LOCAL)
+    MEL.connect_material_expressions(n, "", local, "")
+    bent = g.hlsl(RELIEF + """
+float3 p = P * .01, m = normalize(N), t = normalize(abs(m.z) < .9 ? cross(m, float3(0, 0, 1)) : cross(m, float3(1, 0, 0))), b = cross(m, t);
+float near = smoothstep(320, 90, Z), e = lerp(.0014, .00035, near), h = r.at(p, K, near);
+return normalize(m - Deep * (t * (r.at(p + t * e, K, near) - h) + b * (r.at(p + b * e, K, near) - h)) / e);""", 3, P=w, N=local, Z=depth, K=kind, Deep=g.node("Constant", r=.7 if skin else 1))
+    world = g.node("Transform", transform_source_type=ways[0].TRANSFORMSOURCE_LOCAL, transform_type=ways[1].TRANSFORM_WORLD)
+    MEL.connect_material_expressions(bent, "", world, "")
+    g.out(P.MP_NORMAL, world)
+    if skin:
+        base = g.hlsl(NOISE + "return C * lerp(1, float3(1.07, .93, .90), f.fbm(P * .30)) * lerp(1, float3(.52, .33, .28), S.r);", 3, C=col, P=w, S=v)
+        g.out(P.MP_SUBSURFACE_COLOR, g.hlsl("return C * float3(.85, .30, .20);", 3, C=col))
+        g.out(P.MP_OPACITY, g.node("Constant", r=.75))  # lower lets more light through
+    else:
+        base = g.hlsl(NOISE + """
+if (K > 5.5) return C * (.55 + .85 * f.n(float3(P.xy * 7, P.z * .5))) * (1 - .75 * S.r) * (1 + .5 * S.g);
+float3 c = C * (.84 + .30 * f.fbm(P * float3(.24, .24, .14))) * (1 - .68 * S.r);
+return lerp(c, c * 1.35 + float3(.05, .055, .06), S.g * (K > .5 && K < 2.5 ? .75 : .30));""", 3, C=col, K=kind, P=w, S=v)
+        g.out(P.MP_SUBSURFACE_COLOR, g.hlsl("return lerp(C, 1, .3) * (K > 3.5 && K < 4.5 ? .5 : K < 1.5 ? .25 : .04);", 3, C=col, K=kind))  # fuzz
+        g.out(P.MP_CUSTOM_DATA0, g.hlsl("return K < 1.5 || (K > 3.5 && K < 4.5) ? .8 : .1;", 1, K=kind))  # how much of a cloth it is
+    g.out(P.MP_BASE_COLOR, base)
+    g.out(P.MP_ROUGHNESS, g.hlsl(NOISE + "float r = " + ("R" if skin else "K > 5.5 ? .46 : K > 2.5 && K < 3.5 ? .50 : K > 1.5 && K < 2.5 ? .46 : .90") + "; return saturate(r * (.84 + .36 * f.n(P * .8)));", 1, P=w, **({"R": rough} if skin else {"K": kind})))
+    g.out(P.MP_AMBIENT_OCCLUSION, g.hlsl("return 1 - .65 * S.r;", 1, S=v))
     g.done()
 
 
@@ -363,6 +416,8 @@ def run(with_bake=True):
     EAL.make_directory(GEN)
     import_textures()
     surface()
+    person("M_Skin", True)
+    person("M_Cloth", False)
     paint()
     ground("Asphalt", 1.6, .8, .88, asphalt=True)
     ground("Grass", 4, .9, .92)

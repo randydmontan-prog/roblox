@@ -71,6 +71,8 @@ EMSCRIPTEN_KEEPALIVE void setBoost(int b) { closet.boost = b < 0 ? 0 : b > 25 ? 
 EMSCRIPTEN_KEEPALIVE int payout(int reward) { return closet.payout(reward); }
 /** Colour of a material on: -1 the player, 0.. people, 100.. strollers. -1 means keep the material's own. */
 EMSCRIPTEN_KEEPALIVE int wearColour(int who, int m) { return (who < 0 ? trial : who < 100 ? Hub::people()[size_t(who)].look : Hub::walker(who - 100)).colour(Mat(m)); }
+EMSCRIPTEN_KEEPALIVE int wearFabric(int who, int m) { return (who < 0 ? trial : who < 100 ? Hub::people()[size_t(who)].look : Hub::walker(who - 100)).fabric(Mat(m)); }
+EMSCRIPTEN_KEEPALIVE int shapeKey(int p) { return Avatar::shapeKey(trial, p); }
 EMSCRIPTEN_KEEPALIVE int peopleCount() { return int(Hub::people().size()); }
 EMSCRIPTEN_KEEPALIVE int walkerCount() { return Hub::kWalkers; }
 EMSCRIPTEN_KEEPALIVE double person(int i, int k) { const Hub::Person& p = Hub::people()[size_t(i)]; return k == 0 ? p.x : k == 1 ? p.y : p.yaw; }
@@ -116,7 +118,7 @@ EMSCRIPTEN_KEEPALIVE float* hubPose(int who)
 EMSCRIPTEN_KEEPALIVE int buildPart(int what, int a, int b)
 {
 	const VehicleParams p; meshes.clear();
-	meshes.push_back(what == 0 ? CarMesh::body(p, a) : what == 1 ? CarMesh::wing(p, a, b) : what == 2 ? CarMesh::kit(p, a, b) : what == 3 ? CarMesh::wheel(p, b != 0, a) : what == 4 ? CarMesh::caliper(b != 0) : what == 6 ? CarMesh::steering(a) : what == 7 ? Avatar::part(trial, a) : what == 8 ? Hub::standing(a) : what == 9 ? Avatar::part(Hub::walker(a), b) : what == 10 ? Hub::place() : what == 11 ? Hub::ballMesh() : Showroom::room());
+	meshes.push_back(what == 0 ? CarMesh::body(p, a) : what == 1 ? CarMesh::wing(p, a, b) : what == 2 ? CarMesh::kit(p, a, b) : what == 3 ? CarMesh::wheel(p, b != 0, a) : what == 4 ? CarMesh::caliper(b != 0) : what == 6 ? CarMesh::steering(a) : what == 7 ? Avatar::part(trial, a) : what == 8 ? Hub::standing(a) : what == 9 ? Avatar::part(Hub::walker(a), b, .6) : what == 10 ? Hub::place() : what == 11 ? Hub::ballMesh() : Showroom::room());
 	return 1;
 }
 /** The circuit. Returns the number of chunks. */

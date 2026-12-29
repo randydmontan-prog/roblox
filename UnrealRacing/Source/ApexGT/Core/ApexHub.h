@@ -208,7 +208,7 @@ public:
 		if (busy == RaceBoard) return {{x - 1.2, y - 2.6, 1.8}, {x + .1, y + 1.2, 1.5}, 50};
 		if (busy >= 0)
 		{
-			const double a = yaw + lookYaw + .28, d = 3.35 * zoom, h = busy == Studio ? 1.38 : .98, q = busy == Studio ? 1.45 * std::max(.6, zoom) : d;
+			const double a = yaw + lookYaw + .28, d = 2.95 * zoom, h = busy == Studio ? 1.38 : .98, q = busy == Studio ? 1.45 * std::max(.6, zoom) : d;
 			target = {x, y, h}; eye = target + Vec3(std::cos(a) * std::cos(lookUp), std::sin(a) * std::cos(lookUp), std::sin(lookUp) + .10) * q; eye.z = std::max(.25, eye.z); return {eye, target, 40};
 		}
 		target = {x, y, head}; const Vec3 back(-std::cos(camYaw) * std::cos(camPitch), -std::sin(camYaw) * std::cos(camPitch), -std::sin(camPitch));
