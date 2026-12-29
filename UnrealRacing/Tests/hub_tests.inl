@@ -1,9 +1,56 @@
 // The hub: wardrobe rules, poses, the walk about the quay and both mini-games.
 static double lowest(const Mesh& m) { double z = 1e9; for (const MeshPart& p : m.part) for (const Vec3& v : p.v) z = std::min(z, v.z); return z; }
 
+/** A face as a camera would see it: the avatar's own, stretched, moved, tilted and scaled on the photo. */
+static FaceScan pretend(double wide, double longer, double noseWide, double tilt, double turn)
+{
+	FaceScan s; const FaceScan::Dots own = Avatar::features(); const double c = std::cos(tilt), n = std::sin(tilt);
+	for (int i = 0; i < FaceScan::kPoints; ++i)
+	{
+		double y = own[size_t(i)].y, z = own[size_t(i)].z;
+		if (i <= 16) { const double q = kPi * i / 16; z = i == 8 ? -.112 : .009 - .121 * std::pow(std::sin(q), 1.1); y = i == 8 ? 0 : (i < 8 ? 1 : -1) * Avatar::faceSide(std::max(z, -.109)) * .985 * wide; z = .009 + (z - .009) * longer; }
+		if (i >= 31 && i <= 35) y *= noseWide;
+		if (i >= 27 && i <= 35) y += turn;
+		const double a = -y * 4, b = (.009 - z) * 4; s.photo[size_t(2 * i)] = .52 + a * c - b * n; s.photo[size_t(2 * i + 1)] = .40 + a * n + b * c;
+	}
+	return s;
+}
+
+static void faceTests()
+{
+	puts("\n-- Face scan");
+	Outfit f; auto width = [](const Mesh& m, double z) { double w = 0; const MeshPart& p = m.part[int(Mat::Skin)]; for (const Vec3& v : p.v) if (v.x > .012 && std::fabs(v.z - Avatar::headCentre() - z) < .004) w = std::max(w, v.y); return w; };
+	auto lowestSkin = [](const Mesh& m) { double z = 1e9; for (const Vec3& v : m.part[int(Mat::Skin)].v) if (v.x > .05) z = std::min(z, v.z); return z; };
+	f.set(Outfit::Build, 0); const Mesh plain = Avatar::part(f, Avatar::Head);
+	{
+		FaceScan s = pretend(1, 1, 1, .15, 0); within("own face reads as a face", Avatar::fitScan(s), FaceScan::Good, FaceScan::Good);
+		const Mesh m = Avatar::part(f, Avatar::Head, 1, &s); within("own face keeps its width (mm)", 1000 * std::fabs(width(m, -.04) - width(plain, -.04)), 0, 1.5); within("own face keeps its chin (mm)", 1000 * std::fabs(lowestSkin(m) - lowestSkin(plain)), 0, 2);
+		double miss = 0; const FaceScan::Dots own = Avatar::features(); for (int i = 17; i < FaceScan::kPoints; ++i) { const FaceScan::Dot at = s.reshaped(own[size_t(i)].y, own[size_t(i)].z); const auto q = s.photoAt(at.y, at.z); miss = std::max(miss, std::hypot(q[0] - s.photo[size_t(2 * i)], q[1] - s.photo[size_t(2 * i + 1)])); }
+		within("photo lands on the features (mm)", miss / 4 * 1000, 0, 1);
+	}
+	for (double wide : {.86, 1.14})
+	{
+		FaceScan s = pretend(wide, wide < 1 ? 1.08 : .94, wide, -.1, .001); within("other face reads as a face", Avatar::fitScan(s), FaceScan::Good, FaceScan::Good); const Mesh m = Avatar::part(f, Avatar::Head, 1, &s);
+		within(wide < 1 ? "narrow jaw on the avatar (ratio)" : "wide jaw on the avatar (ratio)", width(m, -.04) / width(plain, -.04), wide - .05, wide + .05);
+		within(wide < 1 ? "longer chin (mm)" : "shorter chin (mm)", 1000 * (lowestSkin(m) - lowestSkin(plain)), wide < 1 ? -16 : 2, wide < 1 ? -4 : 12);
+		int bad = 0; for (const MeshPart& p : m.part) { for (const Vec3& v : p.v) bad += !std::isfinite(v.x + v.y + v.z) || v.len() > .5; for (const Vec3& n : p.n) bad += std::fabs(n.len() - 1) > 1e-3; for (double u : p.uv) bad += !std::isfinite(u); }
+		for (int k : {int(Mat::Skin), int(Mat::Lip)}) for (double u : m.part[k].uv) bad += u < 0 || u > 1;
+		int folded = 0; for (int k : {int(Mat::Skin)}) { const MeshPart &p = m.part[k], &o = plain.part[k]; for (size_t i = 0; i + 2 < std::min(p.idx.size(), o.idx.size()); i += 3) { auto up = [&](const MeshPart& q) { return (q.v[size_t(q.idx[i + 1])] - q.v[size_t(q.idx[i])]).cross(q.v[size_t(q.idx[i + 2])] - q.v[size_t(q.idx[i])]); }; const Vec3 a = up(p), b = up(o); folded += b.len() > 1e-9 && a.dot(b) < 0; } }
+		within("bad vertices, normals, photo places", bad, 0, 0); within("triangles turned inside out", folded, 0, 0);
+	}
+	{
+		FaceScan s; within("no points is not a face", Avatar::fitScan(s), FaceScan::Unreadable, FaceScan::Unreadable); s = pretend(1, 1, 1, 0, 0); s.photo[60] = std::nan(""); within("broken points refused", Avatar::fitScan(s), FaceScan::Unreadable, FaceScan::Unreadable);
+		s = pretend(1, 1, 1, 0, .030); within("turned head refused", Avatar::fitScan(s), FaceScan::Turned, FaceScan::Turned); within("refused scan is off", s.on, 0, 0);
+		const Mesh m = Avatar::part(f, Avatar::Head, 1, &s); within("and leaves the face alone", double(m.triangles()) - double(plain.triangles()), 0, 0);
+		s = pretend(1.05, 1, 1, .1, 0); s.tone = 0x8A5A3C; const std::string text = s.write() + "/9j/4AAQ"; FaceScan r; const size_t at = r.read(text); double off = std::abs(r.tone - s.tone); for (size_t i = 0; i < s.photo.size(); ++i) off = std::max(off, std::fabs(r.photo[i] - s.photo[i]));
+		within("scan file reads back", off, 0, 1e-4); within("photo found in the file", text.compare(at, std::string::npos, "/9j/4AAQ") == 0, 1, 1); within("other files refused", double(r.read("hello") + r.read("NEONFACE 1\nFFFFFF\n0.1 0.2")), 0, 0);
+	}
+}
+
 static void hubTests()
 {
 	puts("\n-- Hub");
+	faceTests();
 	{
 		Wardrobe w; int cash = 1000;
 		within("starting outfit is free", w.owns(Outfit::Top, w.worn[Outfit::Top]) && w.owns(Outfit::Shoes, w.worn[Outfit::Shoes]) && w.owns(Outfit::Hat, 0), 1, 1);

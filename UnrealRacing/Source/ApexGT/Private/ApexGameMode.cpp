@@ -589,7 +589,7 @@ void AApexGameMode::HubInput(APlayerController* PC, float DeltaSeconds)
 		if (Pressed(PC, {EKeys::Two, EKeys::Gamepad_DPad_Right})) H.emote(apex::Motion::Dance);
 		if (Pressed(PC, {EKeys::Three, EKeys::Gamepad_DPad_Down})) H.emote(apex::Motion::Cheer);
 		if (bBack) { OpenHub(false); return; }
-		const int32 Near = H.near();
+		const int32 Near = H.nearest();
 		if (Near >= 0 && (bConfirm || Pressed(PC, {EKeys::E})))
 		{
 			if (Near == apex::Hub::GarageDoor)

@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {faceScanner} from './facescan.js';
 import {EffectComposer} from 'three/addons/postprocessing/EffectComposer.js';
 import {RenderPass} from 'three/addons/postprocessing/RenderPass.js';
 import {GTAOPass} from 'three/addons/postprocessing/GTAOPass.js';
@@ -164,6 +165,7 @@ function readMesh(which) {
     p = C._indices(c, m) >> 2; const ix = C.HEAP32.slice(p, p + ic);
     const g = new T.BufferGeometry();
     g.setAttribute('position', new T.InterleavedBufferAttribute(v, 3, 0)); g.setAttribute('normal', new T.InterleavedBufferAttribute(v, 3, 3));
+    if (which[0] === 'part' && which[1] === 7 && which[2] === 2 && (m === 56 || m === 57)) { p = C._uvs(c, m) >> 2; g.setAttribute('uv', new T.BufferAttribute(C.HEAPF32.slice(p, p + vc * 2), 2)); }
     if (m === 42 || m === 43 || m === 48) { p = C._uvs(c, m) >> 2; const uv = C.HEAPF32.slice(p, p + vc * 2); for (let i = 1; i < uv.length; i += 2) uv[i] = 1 - uv[i]; g.setAttribute('uv', new T.BufferAttribute(uv, 2)); }
     g.setAttribute('shade', new T.BufferAttribute(sh, 1));
     g.setIndex(new T.BufferAttribute(new Uint32Array(ix.buffer), 1));
@@ -567,7 +569,7 @@ const HEIGHT = [ // metres of relief, from the surface point p and the size of a
 function person(kind, hexed, fabric) {
   const skin = kind === 56 || kind === 57, hair = kind === 58, eye = kind >= 66, sort = skin ? 5 : hair ? 6 : fabric, key = [kind, hexed, sort]; if (tints[key]) return tints[key];
   if (eye) return tints[key] = new T.MeshPhysicalMaterial({color: hexed, roughness: .12, clearcoat: 1, clearcoatRoughness: .03, envMapIntensity: 1.1});
-  const rough = [.92, .88, .46, .50, .95, .47, .46][sort], o = new T.MeshPhysicalMaterial({color: hexed, roughness: kind === 57 ? .36 : rough, sheen: [.5, .3, 0, .1, .9, .10, 0][sort], sheenRoughness: sort === 4 ? .7 : .45, envMapIntensity: .9});
+  const rough = [.92, .88, .46, .50, .95, .47, .46][sort], o = new T.MeshPhysicalMaterial({color: hexed === 'face' ? '#fff' : hexed, roughness: kind === 57 ? .36 : rough, sheen: [.5, .3, 0, .1, .9, .10, 0][sort], sheenRoughness: sort === 4 ? .7 : .45, envMapIntensity: .9});
   if (sort === 2 || sort === 3) { o.clearcoat = sort === 2 ? .25 : .12; o.clearcoatRoughness = .38; }
   o.sheenColor.set(skin ? '#ff9a7a' : hexed).lerp(new T.Color('#fff'), skin ? 0 : .30);
   o.onBeforeCompile = s => {
@@ -620,10 +622,16 @@ function buildHub() {
 function dressMe() { // only parts whose shape changed are built again
   me ??= Array.from({length: 13}, () => { const o = new T.Group(); place.sc.add(o); return o; });
   me.forEach((o, p) => {
-    const key = C._shapeKey(p);
-    if (o.userData.key !== key) { o.userData.key = key; for (const k of o.children) k.geometry.dispose(); o.clear(); clothe(-1, o.userData.list = readMesh(['part', 7, p, 0]), o); return; }
-    o.userData.list.forEach(([, m], i) => { const c = C._wearColour(-1, m); if (c >= 0) o.children[i].material = person(m, hex(c), C._wearFabric(-1, m)); });
+    const key = C._shapeKey(p) + (p === 2 ? ':' + faceVersion : '');
+    if (o.userData.key !== key) { o.userData.key = key; for (const k of o.children) k.geometry.dispose(); o.clear(); clothe(-1, o.userData.list = readMesh(['part', 7, p, 0]), o); if (p === 2) wearFace(o); return; }
+    o.userData.list.forEach(([, m], i) => { const c = C._wearColour(-1, m); if (c >= 0) o.children[i].material = person(m, hex(c), C._wearFabric(-1, m)); }); if (p === 2) wearFace(o);
   });
+}
+let faceSkin = null;
+function wearFace(o) { // the photo, on the skin and lips of the head only
+  const map = face.map(); if (!map) return;
+  if (faceSkin?.map !== map) { faceSkin?.dispose(); faceSkin = person(56, 'face', 5); delete tints[[56, 'face', 5]]; faceSkin.map = map; }
+  o.userData.list.forEach(([, m], i) => { if (m === 56 || m === 57) o.children[i].material = faceSkin; });
 }
 function hub(on) {
   inHub = on; $('menu').hidden = on || fromHub; $('hub').hidden = !on; keys.clear(); stick = [0, 0]; if (!on) { C._undress(); saveGarage(); return; }
@@ -637,8 +645,10 @@ function useSpot(s) {
   if (s === SPOT.garage) { fromHub = true; hub(false); sit(false); garage(true); return; }
   C._hubUse(s); hubTab = 0; hubPanel(s);
 }
-const STORE = [['Tops', 5], ['Bottoms', 7], ['Shoes', 9], ['Hats', 11], ['Glasses', 13]], STUDIO = [['Body', 0, 1], ['Hair', 2, 3], ['Beard', 4]];
+const STORE = [['Tops', 5], ['Bottoms', 7], ['Shoes', 9], ['Hats', 11], ['Glasses', 13]], STUDIO = [['Body', 0, 1], ['Hair', 2, 3], ['Beard', 4], ['Face scan']], FACE = 3;
+let faceVersion = 0; const face = faceScanner({core: () => C, changed: () => { faceVersion++; if (me) dressMe(); }, redraw: () => { if (inHub && C._hubState && !$('shopPanel').hidden && hubTab === FACE) hubPanel(SPOT.studio); }});
 function hubPanel(s, focus) {
+  if (s !== SPOT.studio || hubTab !== FACE) face.leave();
   $('shopPanel').hidden = s < 0; $('hubTop').hidden = $('hubHelp').hidden = $('emotes').hidden = s >= 0; if (s < 0) return;
   $('shopName').textContent = str(C._spotName(s)); $('shopCash').textContent = '$' + C._getCash().toLocaleString(); const box = $('shopOpts'), kids = [], tabs = s === SPOT.clothes ? STORE : s === SPOT.studio ? STUDIO : [];
   $('shopTabs').replaceChildren(...tabs.map(([t], i) => { const b = el('button', '', t); b.dataset.f = 't' + i; b.setAttribute('aria-pressed', i === hubTab); b.onclick = () => { hubTab = i; C._undress(); dressMe(); hubPanel(s, 't' + i); }; return b; })); $('shopTabs').hidden = !tabs.length;
@@ -649,7 +659,9 @@ function hubPanel(s, focus) {
     for (let c = 0; c < C._wearChoices(o); c++) { const own = C._wearOwned(o, c), price = C._wearPrice(o, c), row = el('div', 'item' + (c === now ? ' on' : '')), b = el('button', 'try'); b.append(el('b', '', str(C._wearChoice(o, c))), el('span', '', own ? (C._getWorn(o) === c ? 'Wearing' : 'Yours') : c === now ? 'Trying on' : 'Tap to try on')); b.setAttribute('aria-pressed', c === now); b.dataset.f = 'i' + c; b.onclick = () => { C._tryOn(o, c); saveGarage(); dressMe(); hubPanel(s, b.dataset.f); }; row.append(b);
       if (!own) { const buy = el('button', 'buy', '$' + price.toLocaleString()); buy.setAttribute('aria-label', `Buy ${str(C._wearChoice(o, c))} for $${price}`); buy.disabled = price > C._getCash(); buy.onclick = () => { if (C._buyWear(o, c)) { saveGarage(); dressMe(); hubPanel(s, b.dataset.f); } }; row.append(buy); } list.append(row); }
     kids.push(list);
-  } else if (s === SPOT.studio) {
+  } else if (s === SPOT.studio && hubTab === FACE) kids.push(...face.panel());
+  else if (s === SPOT.studio) {
+    if (!hubTab && face.on()) kids.push(el('p', 'hint', 'Your skin colour comes from your face scan.'));
     for (const o of STUDIO[hubTab].slice(1)) { kids.push(el('h3', '', str(C._wearName(o)))); if (C._wearSwatch(o, 0) >= 0) { kids.push(swatches(o)); continue; } const w = el('div', 'chips'); for (let c = 0; c < C._wearChoices(o); c++) { const b = el('button', '', str(C._wearChoice(o, c))); b.setAttribute('aria-pressed', c === C._getTrial(o)); b.dataset.f = o + '-' + c; b.onclick = () => { C._tryOn(o, c); saveGarage(); dressMe(); hubPanel(s, b.dataset.f); }; w.append(b); } kids.push(w); }
     if (hubTab && C._getTrial(11) > 1) kids.push(el('p', 'hint', 'Your hat covers some of your hair. Take it off at Threadline.'));
   } else if (s === SPOT.cafe) {
@@ -731,8 +743,8 @@ function choose(id, list, key, art) {
 }
 try {
   C = await ApexCore();
-  for (let o = 0; o < C._optionCount(); o++) OPT[str(C._optionName(o))] = o; loadGarage();
+  for (let o = 0; o < C._optionCount(); o++) OPT[str(C._optionName(o))] = o; loadGarage();  face.start();
   choose('maps', MAPS.map(m => [m.name, m.note]), 'map', outline); choose('modes', MODES, 'mode');
   initGraphics(); $('load').hidden = true; $('setup').hidden = false;
-  window.apexTest = {hub, useSpot, leaveSpot, hubTab: (s, i) => { hubTab = i; hubPanel(s); }, wear: a => { a.forEach(([o, c]) => { C._setOwnedMask(o, -1); C._tryOn(o, c); }); dressMe(); }, at: (x, y, yaw) => C._hubPlace(x, y, yaw), core: () => C, state: () => hs, hubStep: (s, f, r, q) => { for (let t = 0; t < s; t += 1 / 60) C._hubTick(1 / 60, f, r, q ? 1 : 0); }, camera: () => camera, garage, sit, look: (a, h) => { seat.a = a; seat.h = h; orbit.idle = -1e9; }, dress: a => { a.forEach(([o, c]) => C._setLook(OPT[o], c)); if (inShop) { dressShop(); drawPanel(); } }, tab: t => { tab = t; drawPanel(); }, play, pick, keys, step: (s, i) => { for (let t = 0; t < s; t += 1 / 30) C._tick(1 / 30, ...i); }, setCam: c => cam = c, view: v => testView = v, car: () => cars[0].o, info: () => renderer.info, sample: (s, y) => { const p = C._roadPoint(s, y) >> 2; return Array.from(C.HEAPF32.subarray(p, p + 3)); }};
+  window.apexTest = {face, hub, useSpot, leaveSpot, hubTab: (s, i) => { hubTab = i; hubPanel(s); }, wear: a => { a.forEach(([o, c]) => { C._setOwnedMask(o, -1); C._tryOn(o, c); }); dressMe(); }, at: (x, y, yaw) => C._hubPlace(x, y, yaw), core: () => C, state: () => hs, hubStep: (s, f, r, q) => { for (let t = 0; t < s; t += 1 / 60) C._hubTick(1 / 60, f, r, q ? 1 : 0); }, camera: () => camera, garage, sit, look: (a, h) => { seat.a = a; seat.h = h; orbit.idle = -1e9; }, dress: a => { a.forEach(([o, c]) => C._setLook(OPT[o], c)); if (inShop) { dressShop(); drawPanel(); } }, tab: t => { tab = t; drawPanel(); }, play, pick, keys, step: (s, i) => { for (let t = 0; t < s; t += 1 / 30) C._tick(1 / 30, ...i); }, setCam: c => cam = c, view: v => testView = v, car: () => cars[0].o, info: () => renderer.info, sample: (s, y) => { const p = C._roadPoint(s, y) >> 2; return Array.from(C.HEAPF32.subarray(p, p + 3)); }};
 } catch (e) { $('load').textContent = 'The preview could not start here: ' + e.message + '. A desktop browser with WebGL 2 is needed.'; }

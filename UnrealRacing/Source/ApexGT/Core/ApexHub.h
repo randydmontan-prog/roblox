@@ -149,7 +149,7 @@ public:
 		}
 	}
 	/** Spot in reach, or -1. */
-	int near() const { int best = -1; double d = 1e9; for (int i = 0; i < SpotCount; ++i) { const Place& p = place(i); const double q = std::hypot(p.x - x, p.y - y) / p.reach; if (q < 1 && q < d) { d = q; best = i; } } return best; }
+	int nearest() const { int best = -1; double d = 1e9; for (int i = 0; i < SpotCount; ++i) { const Place& p = place(i); const double q = std::hypot(p.x - x, p.y - y) / p.reach; if (q < 1 && q < d) { d = q; best = i; } } return best; }
 	void use(int s)
 	{
 		if (s < 0 || s >= SpotCount) return;

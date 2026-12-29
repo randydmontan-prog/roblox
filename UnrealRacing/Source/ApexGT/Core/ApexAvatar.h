@@ -2,6 +2,7 @@
 // Figures face +X with their feet at z = 0. Each part is modelled around the joint it turns on,
 // so a host only has to place kParts rigid meshes with the transforms from pose().
 #pragma once
+#include "ApexFaceScan.h"
 #include "ApexMesh.h"
 
 namespace apex
@@ -498,7 +499,7 @@ private:
 		}
 		cord(m, rim, {{x - .001, -.0095, kHeadUp + z + .006}, {x + .003, 0, kHeadUp + z + .009}, {x - .001, .0095, kHeadUp + z + .006}}, .0014, 6);
 	}
-	static Mesh head(const Outfit& f)
+	static Mesh head(const Outfit& f, const FaceScan* scan)
 	{
 		Mesh m; const int hatKind = f[O::Hat];
 		if (hatKind == O::Helmet) { hat(m, f); m.finish(); return m; }
@@ -518,10 +519,10 @@ private:
 			});
 			std::vector<Vec3> lash; for (int i = 0; i <= 10; ++i) { const double a = lerpd(-1.15, 1.15, i / 10.0); lash.push_back(e + Vec3(std::cos(.24) * std::cos(a), std::cos(.24) * std::sin(a), std::sin(.24)) * (r + .0014)); }
 			cord(m, Mat::Interior, lash, .0007, 5);
-			// Eyebrow: a thin bed of hair, then single hairs sweeping up and out along the brow bone.
+			// Eyebrow (a scanned face brings its own): a thin bed of hair, then single hairs sweeping up and out along the brow bone.
 			auto brow = [](double u) { return .0268 + .0055 * std::sin(u * 2.5) - .004 * u; };
-			shell(m, Mat::Hair, 16, 10, [&](double u, double a) { const double y = lerpd(.013, .049, u), q = std::sin(saturate(u * .94 + .03) * kPi) * (1.15 - .5 * u); const Vec3 p = onFace(y * k, brow(u)); return p + Vec3(.0014 * q * std::cos(a), 0, .0026 * q * std::sin(a)); });
-			for (int i = 0, n = density() < .9 ? 0 : 56; i < n; ++i)
+			if (!scan) shell(m, Mat::Hair, 16, 10, [&](double u, double a) { const double y = lerpd(.013, .049, u), q = std::sin(saturate(u * .94 + .03) * kPi) * (1.15 - .5 * u); const Vec3 p = onFace(y * k, brow(u)); return p + Vec3(.0014 * q * std::cos(a), 0, .0026 * q * std::sin(a)); });
+			for (int i = 0, n = density() < .9 || scan ? 0 : 56; i < n; ++i)
 			{
 				const double u = (i + .5) / n, y = lerpd(.0115, .047, u), low = brow(u) - .0026 + .0017 * (i * 7 % 4), up = lerpd(.0042, .0004, u), out = lerpd(.0030, .0066, u);
 				const Vec3 a = onFace(y * k, low), b = onFace((y + out * .6) * k, low + up * .7), c = onFace((y + out) * k, low + up); cord(m, Mat::Hair, {a + Vec3(.0006, 0, 0), b + Vec3(.0020, 0, 0), c + Vec3(.0014, 0, 0)}, .00034, 4);
@@ -536,7 +537,8 @@ private:
 			return Vec3(p.x + .0002 + .0032 * q * std::cos(a), y, kHeadUp - .0565 - .0012 * (1 - q) * 0 + (up ? h * .92 + bow * q : -h * .92) + h * std::sin(a));
 		});
 		hair(m, f); beard(m, f[O::Beard]); hat(m, f); glasses(m, f[O::Glasses]);
-		m.finish(); return m;
+		m.finish(); if (scan) scan->apply(m, kHeadUp);
+		return m;
 	}
 
 	// ---- Body and clothes ---------------------------------------------------------------
@@ -863,13 +865,13 @@ auto line = [&](Mat k, double y, double z0, double z1, double w) { std::vector<V
 				for (size_t i = 0; i + 2 < q.idx.size(); i += 3) { const size_t t[3] = {size_t(q.idx[i]), size_t(q.idx[i + 1]), size_t(q.idx[i + 2])}; for (int j = 0; j < 3; ++j) { sum[t[j]] += p[t[(j + 1) % 3]] + p[t[(j + 2) % 3]]; n[t[j]] += 2; } }
 				for (size_t i = 0; i < p.size(); ++i) if (n[i] > 0) p[i] = p[i] * .35 + sum[i] * (.65 / n[i]);
 			}
-			std::vector<double> dip(p.size()), near(p.size());
+			std::vector<double> dip(p.size()), around1(p.size());
 			for (size_t i = 0; i < p.size(); ++i) dip[i] = (p[i] - q.v[i]).dot(q.n[i]);
 			for (int pass = 0; pass < 3; ++pass) // spread along the crease, so it reads as shadow and not as a mark
 			{
-				std::fill(near.begin(), near.end(), 0); std::fill(n.begin(), n.end(), 0);
-				for (size_t i = 0; i + 2 < q.idx.size(); i += 3) for (int j = 0; j < 3; ++j) { const size_t a = size_t(q.idx[i + size_t(j)]), b1 = size_t(q.idx[i + size_t((j + 1) % 3)]); near[a] += dip[b1]; near[b1] += dip[a]; n[a] += 1; n[b1] += 1; }
-				for (size_t i = 0; i < p.size(); ++i) if (n[i] > 0) dip[i] = dip[i] * .4 + near[i] / n[i] * .6;
+				std::fill(around1.begin(), around1.end(), 0); std::fill(n.begin(), n.end(), 0);
+				for (size_t i = 0; i + 2 < q.idx.size(); i += 3) for (int j = 0; j < 3; ++j) { const size_t a = size_t(q.idx[i + size_t(j)]), b1 = size_t(q.idx[i + size_t((j + 1) % 3)]); around1[a] += dip[b1]; around1[b1] += dip[a]; n[a] += 1; n[b1] += 1; }
+				for (size_t i = 0; i < p.size(); ++i) if (n[i] > 0) dip[i] = dip[i] * .4 + around1[i] / n[i] * .6;
 			}
 			const Mat mat = Mat(k); const bool skin = mat == Mat::Skin || mat == Mat::Lip, lower = mat == Mat::Bottoms; q.shade.resize(q.v.size());
 			for (size_t i = 0; i < q.v.size(); ++i)
@@ -895,12 +897,12 @@ auto line = [&](Mat k, double y, double z0, double z1, double w) { std::vector<V
 
 public:
 	/** Mesh of one part in its joint's frame, already at the size of this build. `finish` below 1 is coarser. */
-	static Mesh part(const Outfit& f, int p, double finish = 1)
+	static Mesh part(const Outfit& f, int p, double finish = 1, const FaceScan* scan = nullptr)
 	{
 		Mesh m; density() = finish;
 		switch (p)
 		{
-		case Hips: m = hips(f); break; case Chest: m = chest(f); break; case Head: m = head(f); break;
+		case Hips: m = hips(f); break; case Chest: m = chest(f); break; case Head: m = head(f, scan && scan->on ? scan : nullptr); break;
 		case ArmL: m = upperArm(f, -1); break; case ArmR: m = upperArm(f, 1); break; case ForeL: m = foreArm(f, -1); break; case ForeR: m = foreArm(f, 1); break;
 		case ThighL: m = thigh(f, -1); break; case ThighR: m = thigh(f, 1); break; case ShinL: m = shin(f, -1); break; case ShinR: m = shin(f, 1); break;
 		case FootL: m = foot(f, -1); break; default: m = foot(f, 1); break;
@@ -1008,6 +1010,24 @@ public:
 		for (int i = 0; i < kParts; ++i) append(m, part(f, i, .60), p[size_t(i)]); // seen across the quay, never up close
 		return m;
 	}
+	/** Where this face has the 68 points of FaceScan. The jaw is left to fit(), which slides it along the outline. */
+	static FaceScan::Dots features()
+	{
+		FaceScan::Dots d{};
+		for (int i = 0; i < 5; ++i) { const double u = i / 4.0; d[size_t(21 - i)] = {lerpd(.013, .049, u), .0268 + .0055 * std::sin(u * 2.5) - .004 * u}; }
+		for (int i = 0; i < 4; ++i) d[size_t(27 + i)] = {0, lerpd(.010, -.0225, i / 3.0)};
+		for (int i = 0; i < 3; ++i) d[size_t(31 + i)] = {.0130 - .0065 * i, -.0315 - .0010 * i};
+		d[36] = {.0435, .0085}; d[39] = {.0197, .0075}; d[37] = {.0365, .0121}; d[38] = {.0270, .0121}; d[40] = {.0270, .0052}; d[41] = {.0365, .0052};
+		d[48] = {.0235, -.0565}; d[49] = {.0150, -.0512}; d[50] = {.0055, -.0488}; d[51] = {0, -.0500}; d[57] = {0, -.0660}; d[58] = {.0070, -.0655}; d[59] = {.0155, -.0628};
+		d[60] = {.0205, -.0565}; d[61] = {.0070, -.0563}; d[62] = {0, -.0565}; d[66] = {0, -.0567}; d[67] = {.0070, -.0567};
+		for (int i = 17; i < FaceScan::kPoints; ++i) { const int t = FaceScan::twin(i); if (t != i && d[size_t(i)].z != 0 && d[size_t(t)].z == 0) d[size_t(t)] = {-d[size_t(i)].y, d[size_t(i)].z}; }
+		return d;
+	}
+	/** Height of the head's centre in its own part; features() is measured from there. */
+	static double headCentre() { return kHeadUp; }
+	/** Half the width of the bare face at a height above the head's centre, seen from the front. */
+	static double faceSide(double z) { double w = 0; const double t = std::acos(clampd(z / .118, -1, 1)); for (int i = 0; i <= 24; ++i) w = std::max(w, face(t, kPi / 2 * i / 24).y); return w; }
+	static FaceScan::Result fitScan(FaceScan& s) { return s.fit(features(), faceSide, -.112); }
 	/** Goods for the shelves: a hat or a pair of shoes, standing on z = 0. */
 	static Mesh goods(int option, int kind, int colour)
 	{

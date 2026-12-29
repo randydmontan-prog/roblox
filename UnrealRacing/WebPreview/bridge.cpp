@@ -10,7 +10,7 @@ using namespace apex;
 static Session g;
 static CarLook look;
 static Garage garage = [] { Garage q; q.cash = 2000; return q; }();
-static Wardrobe closet; static Outfit trial; static Hub hub; // trial: what is being tried on, worn or not
+static Wardrobe closet; static Outfit trial; static FaceScan scan; static Hub hub; // trial: what is being tried on, worn or not
 static std::vector<Mesh> meshes;
 static std::vector<float> buf, hud, xf, audio;
 static CarSynth synth(48000);
@@ -70,9 +70,18 @@ EMSCRIPTEN_KEEPALIVE int getBoost() { return closet.boost; }
 EMSCRIPTEN_KEEPALIVE void setBoost(int b) { closet.boost = b < 0 ? 0 : b > 25 ? 25 : b; }
 EMSCRIPTEN_KEEPALIVE int payout(int reward) { return closet.payout(reward); }
 /** Colour of a material on: -1 the player, 0.. people, 100.. strollers. -1 means keep the material's own. */
-EMSCRIPTEN_KEEPALIVE int wearColour(int who, int m) { return (who < 0 ? trial : who < 100 ? Hub::people()[size_t(who)].look : Hub::walker(who - 100)).colour(Mat(m)); }
+EMSCRIPTEN_KEEPALIVE int wearColour(int who, int m) { if (who < 0 && scan.on && Mat(m) == Mat::Skin) return scan.tone; return (who < 0 ? trial : who < 100 ? Hub::people()[size_t(who)].look : Hub::walker(who - 100)).colour(Mat(m)); }
 EMSCRIPTEN_KEEPALIVE int wearFabric(int who, int m) { return (who < 0 ? trial : who < 100 ? Hub::people()[size_t(who)].look : Hub::walker(who - 100)).fabric(Mat(m)); }
 EMSCRIPTEN_KEEPALIVE int shapeKey(int p) { return Avatar::shapeKey(trial, p); }
+/** Face scan: fill in 68 x, y pairs (fractions of a square photo), then fit. 0 good, 1 not a face, 2 turned away. */
+EMSCRIPTEN_KEEPALIVE float* scanPoints(int read) { if (read) { buf.assign(scan.photo.begin(), scan.photo.end()); } else buf.assign(scan.photo.size(), 0); return buf.data(); }
+EMSCRIPTEN_KEEPALIVE int scanFit(int skinTone) { for (size_t i = 0; i < scan.photo.size(); ++i) scan.photo[i] = buf[i]; scan.tone = skinTone; return int(Avatar::fitScan(scan)); }
+EMSCRIPTEN_KEEPALIVE void scanTone(int skinTone) { scan.tone = skinTone; }
+EMSCRIPTEN_KEEPALIVE void scanOff() { scan.on = false; }
+EMSCRIPTEN_KEEPALIVE int scanOn() { return scan.on; }
+/** count, then x, y pairs round the usable part of the photo */
+EMSCRIPTEN_KEEPALIVE float* scanOutline() { const std::vector<double> o = scan.outline(); buf.assign(1, float(o.size() / 2)); buf.insert(buf.end(), o.begin(), o.end()); return buf.data(); }
+EMSCRIPTEN_KEEPALIVE const char* scanHeader() { static std::string s; s = scan.write(); return s.c_str(); }
 EMSCRIPTEN_KEEPALIVE int peopleCount() { return int(Hub::people().size()); }
 EMSCRIPTEN_KEEPALIVE int walkerCount() { return Hub::kWalkers; }
 EMSCRIPTEN_KEEPALIVE double person(int i, int k) { const Hub::Person& p = Hub::people()[size_t(i)]; return k == 0 ? p.x : k == 1 ? p.y : p.yaw; }
@@ -102,7 +111,7 @@ EMSCRIPTEN_KEEPALIVE int hubAct()
 EMSCRIPTEN_KEEPALIVE float* hubState(double dt)
 {
 	const Hub::View v = hub.view(dt); const Vec3 b = hub.ball(); const ReactionGame& r = hub.lights3; const HoopGame& h = hub.hoop; buf.clear();
-	for (double f : {double(hub.busy < 0 ? hub.near() : -1), double(hub.busy), hub.x, 0.0, hub.y, hub.yaw, v.at.x, v.at.z, v.at.y, v.target.x, v.target.z, v.target.y, v.fov, b.x, b.z, b.y,
+	for (double f : {double(hub.busy < 0 ? hub.nearest() : -1), double(hub.busy), hub.x, 0.0, hub.y, hub.yaw, v.at.x, v.at.z, v.at.y, v.target.x, v.target.z, v.target.y, v.fov, b.x, b.z, b.y,
 		double(r.state), double(r.ambers()), r.time, double(r.prize), double(r.foul), double(h.state), double(h.shot), double(h.made), double(h.prize), h.state == HoopGame::Fly ? h.power : h.needle(), h.band(), double(h.scored), HoopGame::kIdeal}) buf.push_back(float(f));
 	return buf.data();
 }
@@ -118,7 +127,7 @@ EMSCRIPTEN_KEEPALIVE float* hubPose(int who)
 EMSCRIPTEN_KEEPALIVE int buildPart(int what, int a, int b)
 {
 	const VehicleParams p; meshes.clear();
-	meshes.push_back(what == 0 ? CarMesh::body(p, a) : what == 1 ? CarMesh::wing(p, a, b) : what == 2 ? CarMesh::kit(p, a, b) : what == 3 ? CarMesh::wheel(p, b != 0, a) : what == 4 ? CarMesh::caliper(b != 0) : what == 6 ? CarMesh::steering(a) : what == 7 ? Avatar::part(trial, a) : what == 8 ? Hub::standing(a) : what == 9 ? Avatar::part(Hub::walker(a), b, .6) : what == 10 ? Hub::place() : what == 11 ? Hub::ballMesh() : Showroom::room());
+	meshes.push_back(what == 0 ? CarMesh::body(p, a) : what == 1 ? CarMesh::wing(p, a, b) : what == 2 ? CarMesh::kit(p, a, b) : what == 3 ? CarMesh::wheel(p, b != 0, a) : what == 4 ? CarMesh::caliper(b != 0) : what == 6 ? CarMesh::steering(a) : what == 7 ? Avatar::part(trial, a, 1, &scan) : what == 8 ? Hub::standing(a) : what == 9 ? Avatar::part(Hub::walker(a), b, .6) : what == 10 ? Hub::place() : what == 11 ? Hub::ballMesh() : Showroom::room());
 	return 1;
 }
 /** The circuit. Returns the number of chunks. */

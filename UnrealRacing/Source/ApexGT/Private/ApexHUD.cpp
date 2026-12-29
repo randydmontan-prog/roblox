@@ -114,7 +114,7 @@ void AApexHUD::DrawHub(const AApexGameMode& Game)
 	if (Hub->busy < 0)
 	{
 		Text(FString::Printf(TEXT("$%d"), Game.GetGarage().cash), 70, 56, 40, Teal);
-		const int32 Near = Hub->near();
+		const int32 Near = Hub->nearest();
 		if (Near >= 0) Text(FString::Printf(TEXT("E  %s: %s"), UTF8_TO_TCHAR(apex::Hub::place(Near).name), *FString(UTF8_TO_TCHAR(apex::Hub::place(Near).action)).ToLower()), Width / 2, 860, 34, White, EAlign::Center);
 		Text(TEXT("W A S D or left stick walks, Shift runs, mouse looks, 1 2 3 wave, dance and cheer, Esc leaves"), 70, 1022, 20, Dim);
 		return;
