@@ -21,6 +21,7 @@ private:
 	void Bar(double X, double Y, double W, double H, double Fill, const FLinearColor& Color);
 	void Arc(const FVector2D& Center, double Radius, double From, double To, double Thickness, const FLinearColor& Color);
 	void DrawMenu(const AApexGameMode& Game);
+	void DrawHub(const AApexGameMode& Game);
 	void DrawDriving(const AApexGameMode& Game);
 	void DrawMinimap(const AApexGameMode& Game);
 	void DrawResults(const AApexGameMode& Game);

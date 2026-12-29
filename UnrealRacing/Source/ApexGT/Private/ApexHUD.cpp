@@ -70,6 +70,7 @@ void AApexHUD::DrawHUD()
 		break;
 	case AApexGameMode::EScreen::Menu:
 	case AApexGameMode::EScreen::Garage: DrawMenu(*Game); break;
+	case AApexGameMode::EScreen::Hub: DrawHub(*Game); break;
 	case AApexGameMode::EScreen::Results: DrawResults(*Game); break;
 	case AApexGameMode::EScreen::Paused:
 		DrawDriving(*Game);
@@ -85,7 +86,9 @@ void AApexHUD::DrawMenu(const AApexGameMode& Game)
 {
 	DrawRect(Panel, 0, 0, 760 * Scale, Canvas->ClipY);
 	const bool bGarage = Game.GetScreen() == AApexGameMode::EScreen::Garage;
-	Text(bGarage ? TEXT("Garage") : TEXT("Neon Redline"), 70, 56, 68, White);
+	const apex::Hub* Hub = Game.GetHub();
+	Text(Hub ? FString(UTF8_TO_TCHAR(apex::Hub::place(Hub->busy).name)) : FString(bGarage ? TEXT("Garage") : TEXT("Neon Redline")), 70, 56, 68, White);
+	if (Hub) Text(Game.GetHubNote(), 230, 154, 24, Dim);
 	if (bGarage) Text(UTF8_TO_TCHAR(apex::carModel(Game.GetLook().pick[apex::CarLook::Model]).blurb), 230, 154, 24, Dim);
 	Text(FString::Printf(TEXT("$%d"), Game.GetGarage().cash), 70, 148, 34, Teal);
 	double Y = 214;
@@ -97,11 +100,43 @@ void AApexHUD::DrawMenu(const AApexGameMode& Game)
 		if (bOn) DrawRect(FLinearColor(0.75f, 0.03f, 0.10f, 0.9f), 50 * Scale, (Y - 4) * Scale, 660 * Scale, 40 * Scale);
 		Text(Label, 70, Y, 26, bOn ? White : Dim);
 		Text(Value, 690, Y, 26, White, EAlign::Right);
-		const int32 Colour = bGarage && I < apex::CarLook::OptionCount ? apex::CarLook::swatch(I, Game.GetLook().pick[I]) : -1;
+		const int32 Colour = bGarage || Hub ? Game.GetSwatch(I) : -1;
 		if (Colour >= 0) DrawRect(FLinearColor::FromSRGBColor(FColor(uint8(Colour >> 16), uint8(Colour >> 8), uint8(Colour))), 330 * Scale, (Y + 4) * Scale, 54 * Scale, 24 * Scale);
 		Y += 42;
 	}
-	Text(bGarage ? TEXT("Arrows or D-pad to choose, Enter or A to buy, C or X to sit inside") : TEXT("Arrows or D-pad to choose, Enter or A to confirm"), 70, 1022, 20, Dim);
+	Text(Hub ? TEXT("Arrows or D-pad to choose, Enter or A to confirm, Esc or B to leave") : bGarage ? TEXT("Arrows or D-pad to choose, Enter or A to buy, C or X to sit inside") : TEXT("Arrows or D-pad to choose, Enter or A to confirm"), 70, 1022, 20, Dim);
+}
+
+void AApexHUD::DrawHub(const AApexGameMode& Game)
+{
+	const apex::Hub* Hub = Game.GetHub();
+	if (!Hub) return;
+	if (Hub->busy < 0)
+	{
+		Text(FString::Printf(TEXT("$%d"), Game.GetGarage().cash), 70, 56, 40, Teal);
+		const int32 Near = Hub->near();
+		if (Near >= 0) Text(FString::Printf(TEXT("E  %s: %s"), UTF8_TO_TCHAR(apex::Hub::place(Near).name), *FString(UTF8_TO_TCHAR(apex::Hub::place(Near).action)).ToLower()), Width / 2, 860, 34, White, EAlign::Center);
+		Text(TEXT("W A S D or left stick walks, Shift runs, mouse looks, 1 2 3 wave, dance and cheer, Esc leaves"), 70, 1022, 20, Dim);
+		return;
+	}
+	DrawMenu(Game);
+	if (Hub->busy == apex::Hub::Arcade)
+	{
+		const apex::ReactionGame& R = Hub->lights3;
+		for (int32 I = 0; I < 4; ++I)
+		{
+			const bool bOn = I < 3 ? R.state == apex::ReactionGame::Staging && I < R.ambers() : R.state == apex::ReactionGame::Go;
+			DrawRect(R.state == apex::ReactionGame::Done && R.foul ? Red : bOn ? (I < 3 ? Amber : FLinearColor(0.05f, 0.75f, 0.15f)) : FLinearColor(0.05f, 0.04f, 0.08f), (110 + 140 * I) * Scale, 420 * Scale, 110 * Scale, 110 * Scale);
+		}
+	}
+	if (Hub->busy == apex::Hub::Court)
+	{
+		const apex::HoopGame& G = Hub->hoop;
+		const double At = G.state == apex::HoopGame::Fly ? G.power : G.state == apex::HoopGame::Aim ? G.needle() : 0.0;
+		DrawRect(FLinearColor(0.05f, 0.04f, 0.08f), 70 * Scale, 420 * Scale, 620 * Scale, 50 * Scale);
+		DrawRect(Teal, (70 + 620 * (apex::HoopGame::kIdeal - G.band())) * Scale, 420 * Scale, 1240 * G.band() * Scale, 50 * Scale);
+		DrawRect(White, (67 + 620 * At) * Scale, 412 * Scale, 6 * Scale, 66 * Scale);
+	}
 }
 
 void AApexHUD::DrawMinimap(const AApexGameMode& Game)
@@ -196,6 +231,6 @@ void AApexHUD::DrawResults(const AApexGameMode& Game)
 	Text(Title, Width / 2, 290, 72, White, EAlign::Center);
 	Text(FString::Printf(TEXT("Style %d"), int32(S.style.total)), Width / 2, 430, 34, White, EAlign::Center);
 	if (S.player().entry.bestLap > 0) Text(TEXT("Best lap ") + Clock(S.player().entry.bestLap), Width / 2, 482, 34, White, EAlign::Center);
-	Text(FString::Printf(TEXT("Earned $%d"), S.reward), Width / 2, 560, 48, Teal, EAlign::Center);
+	Text(FString::Printf(TEXT("Earned $%d"), Game.GetPayout()), Width / 2, 560, 48, Teal, EAlign::Center);
 	Text(TEXT("Enter  Menu      R  Go again"), Width / 2, 710, 28, Dim, EAlign::Center);
 }

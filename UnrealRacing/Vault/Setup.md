@@ -27,4 +27,6 @@ Needs DirectX 12 and Shader Model 6. The *Balanced* graphics preset is meant for
 | Reset to road | R | Y |
 | Pause | Esc or P | Menu |
 
+In the garage, C or X sits inside the car. On foot, see [[Hub]].
+
 In the editor, Esc ends Play; use P to pause.

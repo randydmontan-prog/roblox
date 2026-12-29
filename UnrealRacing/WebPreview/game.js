@@ -10,6 +10,7 @@ const $ = id => document.getElementById(id);
 
 // Newest first. Updated as the Unreal project progresses.
 const LOG = [
+  ['Done', 'Tidewater Row: a walkable hub with your own character, a clothing store, a barber, a cafe, an arcade and a basketball hoop'],
   ['Done', 'Every car has its own wheelbase and balance, and its own cabin: dash, dials, steering wheel, seats and trim. New driver\'s-eye camera'],
   ['Done', 'Spectators, sponsor boards, layered canyon rock, detailed side walls, police colours'],
   ['Done', 'Seven handling characters and five engine sounds; police chases can now be won'],
@@ -43,7 +44,8 @@ const M = [['#c01818', .28, .35], ['#f2f2f2', .3, .1], ['#111214', .5, .2], ['#0
   ['#4a4947', .93, 0], ['#e4e4e4', .7, 0], ['#b81414', .6, 0], ['#474f3a', 1, 0], ['#b8aa90', 1, 0], ['#a5a5a2', .9, 0], ['#a3a7aa', .5, .4], ['#33552a', 1, 0], ['#5f5245', 1, 0], ['#2456a6', .7, 0], ['#dcdedf', .7, 0], ['#17222e', .1, .5], ['#1450b4', .5, 0], ['#f0c020', .5, 0], ['#1a1a1a', .95, 0],
   ['#8d8583', .95, 0], ['#cdb89a', 1, 0], ['#8d7468', 1, 0], ['#0f3a56', .08, .2], ['#d3a591', .8, 0], ['#a8bdb0', .8, 0], ['#e2d4b6', .8, 0], ['#401028', .4, 0, '#ff2f92'], ['#08333a', .4, 0, '#22e0ff'], ['#443010', .4, 0, '#ffc070'], ['#4a3a22', .4, 0, '#ffb860'], ['#476b3a', .95, 0],
   ['#303134', .95, 0], ['#121315', .97, 0], ['#6b5a45', 1, 0], ['#75685a', .9, 0], ['#0d0e10', .85, 0], ['#ffffff', .75, 0], ['#ffffff', .8, 0], ['#5f7462', 1, 0],
-  ['#94857d', .9, 0], ['#b5a890', .8, 0], ['#8f8a81', .8, 0], ['#2a2a2a', .92, 0, '#ffffff'], ['#d09a2a', .6, 0], ['#70402f', .85, 0], ['#c01818', .28, .35], ['#c01818', .28, .35], ['#c01818', .28, .35], ['#4a4d55', .72, 0], ['#202428', .4, 0, '#dcebff']];
+  ['#94857d', .9, 0], ['#b5a890', .8, 0], ['#8f8a81', .8, 0], ['#2a2a2a', .92, 0, '#ffffff'], ['#d09a2a', .6, 0], ['#70402f', .85, 0], ['#c01818', .28, .35], ['#c01818', .28, .35], ['#c01818', .28, .35], ['#4a4d55', .72, 0], ['#202428', .4, 0, '#dcebff'],
+  ['#be8a62', .5, 0], ['#9a5a48', .42, 0], ['#2e1f16', .55, 0], ['#e6e4de', .85, 0], ['#25272b', .85, 0], ['#2f4566', .88, 0], ['#e6e4de', .7, 0], ['#e9e6df', .75, 0], ['#b3261e', .85, 0]];
 const GLOW = {4: 1.6, 5: 1.4, 32: 2.4, 33: 2.2, 34: 3, 35: .7, 48: 1.15, 55: 1.1};
 
 const coarse = matchMedia('(pointer:coarse)').matches;
@@ -145,7 +147,7 @@ const mats = M.map((m, i) => {
   const o = new T.MeshStandardMaterial({color: m[0], roughness: m[1], metalness: m[2]});
   if (m[3]) { o.emissive.set(m[3]); o.emissiveIntensity = GLOW[i]; }
   const S = {10: ['Asphalt', 1.6, .8, 0.0200], 13: ['Grass', 4, .9, 0.0482], 14: ['Sand', 3, .8, 0.2324], 37: ['Asphalt', 1.1, .7, 0.0200], 40: ['Concrete', 1.3, .35, 0.2248], 15: ['Concrete', 4, .6, 0.2248], 25: ['Concrete', 4, .6, 0.2248], 26: ['Sand', 5, .8, 0.2324], 27: ['Rock', 9, 1.0, 0.1038], 29: ['Concrete', 9, .3, 0.2248], 30: ['Concrete', 9, .3, 0.2248], 31: ['Concrete', 9, .3, 0.2248], 18: ['Bark', 1.1, 1.1, .0890], 45: ['Brick', 2.2, .9, .0817], 46: ['Stone', 2.6, .8, .2467], 47: ['Paving', 3.6, .7, .2033]}[i];
-  if (S) surface(o, ...S); else if ([1, 2, 6, 7, 8, 9].includes(i)) grime(o); else if (i === 11 || i === 12 || i > 48) worn(o); if (i === 48) atlas(o);
+  if (S) surface(o, ...S); else if ([1, 2, 6, 7, 8, 9].includes(i)) grime(o); else if (i === 11 || i === 12 || i === 49 || i === 50) worn(o); if (i === 48) atlas(o);
   if (i === 42) leafy(o, 'Leaf'); if (i === 43) leafy(o, 'Needle');
   if (i === 3) Object.assign(o, {transparent: true, opacity: .42, depthWrite: false});
   return o;
@@ -183,10 +185,10 @@ k=mix(k,f*(1.+.9*pow(q,5.)),exp(-max(v.y,0.)*9.)*.85);k+=c*(pow(q,1600.)*14.+pow
 }`}));
 }
 function lightFromSky(L) {
-  const pm = new T.PMREMGenerator(renderer), es = new T.Scene(); es.add(L.sky ? skies[L.sky] : skyDome(L));
+  const pm = new T.PMREMGenerator(renderer), es = new T.Scene(); es.add(L.dome || (L.sky ? skies[L.sky] : skyDome(L)));
   es.add(new T.Mesh(new T.CircleGeometry(4000, 24).rotateX(-Math.PI / 2).translate(0, -200, 0), new T.MeshBasicMaterial({color: L.hemi[1]})));
   scene.environment = pm.fromScene(es, 0, .1, 9000).texture; scene.environmentIntensity = L.env || .55; pm.dispose();
-  if (L.sky) scene.add(skies[L.sky]);
+  if (L.sky) scene.add(L.dome || skies[L.sky]);
 }
 const skies = {}, LENS = {uniforms: {tDiffuse: {value: null}}, vertexShader: 'varying vec2 u;void main(){u=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
   fragmentShader: 'varying vec2 u;uniform sampler2D tDiffuse;void main(){vec3 c=texture2D(tDiffuse,u).rgb;vec2 p=u-.5;float l=dot(c,vec3(.3,.59,.11));c=mix(vec3(l),c,1.06);c=mix(c*vec3(.97,.98,1.05),c*vec3(1.03,1.,.95),smoothstep(.1,.7,l));c*=1.-.62*dot(p,p)*1.25;gl_FragColor=vec4(c,1.);}'};
@@ -427,7 +429,7 @@ function sortForest() {
 function sunFollow() { const p = cars[0].o.position; sun.target.position.copy(p); sun.position.copy(p).addScaledVector(new T.Vector3(...level.sun).normalize(), 220); }
 
 const time = s => s > 0 ? Math.floor(s / 60) + ':' + (s % 60).toFixed(2).padStart(5, '0') : '–:––.––';
-let track, tBox, paid = false;
+let track, tBox, paid = false, paidSum = 0;
 function drawTrack() {
   const n = C._nodeCount(), p = C._nodeLine() >> 2, a = C.HEAPF32.slice(p, p + n * 2); let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
   for (let i = 0; i < n; i++) { x0 = Math.min(x0, a[i * 2]); x1 = Math.max(x1, a[i * 2]); y0 = Math.min(y0, a[i * 2 + 1]); y1 = Math.max(y1, a[i * 2 + 1]); }
@@ -441,10 +443,10 @@ function drawHud(h, dt) {
   if (m === 0) add(`Lap ${Math.min(lap + 1, laps)} of ${laps}`); if (m === 0 || m === 3) { add(time(lt)); add('Best ' + time(bl)); if (!h[24]) add('Lap not valid'); } if (m !== 3) add('Style ' + Math.round(score).toLocaleString());
   $('heat').hidden = m !== 1; if (m === 1) { $('heatT').textContent = pst === 1 ? 'Losing them…' : 'Heat ' + Math.floor(heat) + ' · ' + h[28] + ' units left'; $('bust').style.width = bust * 100 + '%'; $('evade').style.width = evade * 100 + '%'; }
   $('sub').textContent = chain > 30 ? `+${Math.round(chain).toLocaleString()}  ×${mult.toFixed(1)}` : '';
-  if (state === 2 && !paid) { paid = true; C._setCash(C._getCash() + Math.round(reward)); saveGarage(); }
+  if (state === 2 && !paid) { paid = true; paidSum = C._payout(Math.round(reward)); C._setCash(C._getCash() + paidSum); saveGarage(); }
   let msg = '';
   if (state === 0) msg = clock > -3 ? String(Math.ceil(-clock)) : ''; else if (clock < 1) msg = 'Go';
-  if (state === 2) { msg = m === 0 ? (pos === 1 ? 'You win' : `P${pos}`) : m === 1 ? (pst === 2 ? 'Escaped' : 'Busted') : 'Time up'; $('sub').textContent = `Earned $${Math.round(reward).toLocaleString()}`; $('back').style.display = 'block'; }
+  if (state === 2) { msg = m === 0 ? (pos === 1 ? 'You win' : `P${pos}`) : m === 1 ? (pst === 2 ? 'Escaped' : 'Busted') : 'Time up'; $('sub').textContent = `Earned $${paidSum.toLocaleString()}`; $('back').style.display = 'block'; }
   $('msg').textContent = msg;
   // minimap
   let x = $('map2').getContext('2d'); x.clearRect(0, 0, 340, 340); x.beginPath(); for (let i = 0; i < track.length; i += 8) x.lineTo(...tBox(track[i], track[i + 1])); x.closePath(); x.lineJoin = 'round'; x.strokeStyle = '#1c0a25cc'; x.lineWidth = 13; x.stroke(); x.strokeStyle = '#fff3ea'; x.lineWidth = 5; x.stroke();
@@ -462,9 +464,9 @@ function drawHud(h, dt) {
 // ---- Garage: the workshop, an orbiting camera, and every option the core offers. ----
 let shop = null, tab = 'Car', inShop = false, orbit = {a: -.75, h: .16, d: 6.6, drag: null, idle: 0}, seat = {on: false, a: .22, h: -.30};
 const SAVE = 'neon-redline-garage';
-function saveGarage() { try { localStorage.setItem(SAVE, JSON.stringify({look: lookOf(-1), cash: C._getCash(), parts: Array.from({length: C._partCount()}, (_, p) => C._partLevel(p))})); } catch { /* not kept between visits here */ } }
+function saveGarage() { try { localStorage.setItem(SAVE, JSON.stringify({look: lookOf(-1), cash: C._getCash(), parts: Array.from({length: C._partCount()}, (_, p) => C._partLevel(p)), wear: Array.from({length: C._wearCount()}, (_, o) => [C._getWorn(o), C._ownedMask(o)]), boost: C._getBoost()})); } catch { /* not kept between visits here */ } }
 function loadGarage() {
-  try { const s = JSON.parse(localStorage.getItem(SAVE)); if (!s) return; s.look.forEach((c, o) => Number.isInteger(c) && C._setLook(o, c)); s.parts.forEach((l, p) => p < C._partCount() && C._setPart(p, l | 0)); if (Number.isFinite(s.cash)) C._setCash(Math.max(0, s.cash | 0)); } catch { /* start fresh */ }
+  try { const s = JSON.parse(localStorage.getItem(SAVE)); if (!s) return; s.look.forEach((c, o) => Number.isInteger(c) && C._setLook(o, c)); s.parts.forEach((l, p) => p < C._partCount() && C._setPart(p, l | 0)); if (Number.isFinite(s.cash)) C._setCash(Math.max(0, s.cash | 0)); s.wear?.forEach(([c, bits], o) => { C._setOwnedMask(o, bits | 0); C._tryOn(o, c | 0); }); C._undress(); C._setBoost(s.boost | 0); } catch { /* start fresh */ }
 }
 function buildShop() {
   const L = {...MAPS[1], fog: ['#d9b192', 60, 1400], exp: .95, env: .5}, sc = new T.Scene(); level = L; scene = sc; WET.value = 0; GREY.value = 1;
@@ -492,7 +494,8 @@ function dressShop() {
   const o = new T.Group(); dress(o, lookOf(-1), null, false); o.position.y = .475; shop.car = o; shop.sc.add(o);
 }
 function garage(on) {
-  inShop = on; $('menu').hidden = on; $('garage').hidden = !on; if (!on) { saveGarage(); return; }
+  inShop = on; $('menu').hidden = on || fromHub; $('garage').hidden = !on; if (!on) { saveGarage(); if (fromHub) { fromHub = false; hub(true); } return; }
+  $('done').textContent = fromHub ? 'Back to the hub' : 'Back to menu';
   $('load').hidden = false; if (!shop) buildShop(); else { level = shop.L; scene = shop.sc; sun = shop.sun; scene.add(shop.dome); renderer.toneMappingExposure = shop.L.exp; WET.value = 0; GREY.value = 1; }
   $('load').hidden = true; shop.dome.position.set(0, 0, 0); mats[11].color.set(M[11][0]); mats[15].color.set(M[15][0]); testView = null; frameNo = 0; slow = 0;
   dressShop(); makeComposer({...shop.L, night: true}, shop.dome); size(); drawPanel(); last = performance.now(); requestAnimationFrame(shopFrame);
@@ -538,7 +541,7 @@ function drawPanel(focus) {
       const label = str(C._choiceName(o, c)), sw = C._swatch(o, c), b = el('button'); b.setAttribute('aria-pressed', c === now); b.dataset.f = o + '-' + c;
       if (tab === 'Car') { b.append(el('b', '', label), el('span', '', `${str(C._carBlurb(c))} ${C._carFit(c, 0).toFixed(2)} m wheelbase.`)); const st = el('span', 'stats'); for (const [t, v] of [['Power', (C._carStat(c, 1) - .8) / .4], ['Grip', (C._carStat(c, 2) - .955) / .07], ['Lightness', (1640 - C._carStat(c, 0)) / 440]]) { const m = el('span', '', t), bar = el('i'); bar.style.setProperty('--v', Math.round(T.MathUtils.clamp(v, .08, 1) * 100) + '%'); m.append(bar); st.append(m); } b.append(st); }
       else if (sw >= 0) { b.style.setProperty('--c', hex(sw)); b.setAttribute('aria-label', label); b.title = label; if (name === 'Underglow' && !c) { b.className = 'off'; b.textContent = 'Off'; } } else b.textContent = label;
-      b.onclick = () => { C._setLook(o, c); saveGarage(); dressShop(); drawPanel(b.dataset.f); }; list.append(b);
+      b.onclick = () => { C._setLook(o, c); saveGarage(); hubCar = null; dressShop(); drawPanel(b.dataset.f); }; list.append(b);
     }
     if (C._swatch(o, 0) >= 0) kids.push(el('p', 'hint', str(C._choiceName(o, now)))); kids.push(list);
   }
@@ -546,8 +549,141 @@ function drawPanel(focus) {
 }
 function sit(on) { seat.on = on; seat.a = .22; seat.h = -.30; orbit.idle = 0; $('inside').textContent = on ? 'Look outside' : 'Look inside'; $('inside').setAttribute('aria-pressed', on); }
 $('inside').onclick = () => sit(!seat.on);
-$('toGarage').onclick = () => { sit(false); garage(true); }; $('done').onclick = () => garage(false); $('drive').onclick = () => { garage(false); play(); };
+$('toGarage').onclick = () => { sit(false); garage(true); }; $('done').onclick = () => garage(false); $('drive').onclick = () => { fromHub = false; garage(false); play(); };
 addEventListener('keydown', e => { if (inShop && e.code === 'Escape') garage(false); });
+
+// ---- Tidewater Row: walk about, dress, play. Rules, walking and camera live in the C++ core. ----
+let inHub = false, fromHub = false, place = null, me = null, hubCar = null, hs = [], hubTab = 0, hubDrag = {}, stick = [0, 0], drawn = '', hubPad = [];
+const SPOT = {clothes: 0, studio: 1, cafe: 2, arcade: 3, court: 4, garage: 5, race: 6}, tints = {};
+// Skin and cloth: soft light, fine weave and slight colour variation, no texture files.
+function person(kind, hexed) {
+  const key = kind + hexed; if (tints[key]) return tints[key];
+  const skin = kind === 56 || kind === 57, hair = kind === 58, shoe = kind === 62 || kind === 63;
+  const o = new T.MeshPhysicalMaterial({color: hexed, roughness: skin ? .50 : hair ? .48 : shoe ? .6 : .88, sheen: skin ? .12 : hair || shoe ? 0 : .55, sheenRoughness: .5, sheenColor: skin ? '#ff9a7a' : '#ffffff', envMapIntensity: skin ? .8 : 1});
+  if (!skin) o.sheenColor.set(hexed).lerp(new T.Color('#fff'), .35);
+  o.onBeforeCompile = s => {
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vO;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvO=position;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vO;' + NOISE).replace('#include <color_fragment>', `#include <color_fragment>
+float nearK=smoothstep(1.4,.5,length(vViewPosition));
+${skin ? 'diffuseColor.rgb*=mix(vec3(1.),vec3(1.05,.94,.91),fbm(vO*34.));diffuseColor.rgb*=1.-.06*nearK*n3(vO*900.);' : hair ? 'diffuseColor.rgb*=.62+.62*n3(vec3(vO.x*60.,vO.y*420.,vO.z*60.));' : shoe ? 'diffuseColor.rgb*=.90+.18*fbm(vO*40.);' : 'float weave=sin(vO.y*2600.)*sin(vO.z*2600.);diffuseColor.rgb*=(.86+.24*fbm(vO*16.))*(1.+.07*nearK*weave);'}`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n' + (skin ? 'roughnessFactor*=.86+.30*n3(vO*120.);' : ''));
+  }; o.customProgramCacheKey = () => 'person' + (skin ? 1 : hair ? 2 : shoe ? 3 : 0);
+  return tints[key] = o;
+}
+function clothe(who, list, into) { for (const [g, m] of list) { const c = C._wearColour(who, m), k = new T.Mesh(g, c >= 0 ? person(m, hex(c)) : hubMat(m)); k.castShadow = k.receiveShadow = true; into.add(k); } return into; }
+const hubMats = {};
+function hubMat(m) {
+  if (hubMats[m]) return hubMats[m]; const e = {4: 1, 32: 4.5, 33: 3.6, 34: 3.6, 35: 1.6, 55: 1}[m]; if (m === 12) return hubMats[m] = new T.MeshStandardMaterial({color: '#a31a16', roughness: .5});
+  if (m === 28) { const w = {value: 0}, o = new T.MeshStandardMaterial({color: '#17384a', roughness: .16, metalness: .05}); o.userData.t = w; o.onBeforeCompile = s => { s.uniforms.uT = w; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW;').replace('#include <project_vertex>', '#include <project_vertex>\nvW=(modelMatrix*vec4(transformed,1.)).xyz;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vW;uniform float uT;').replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+{vec2 s=vec2(0.);for(int i=0;i<7;i++){float a=float(i)*2.4,k=.45*pow(1.65,float(i));vec2 d=vec2(cos(a),sin(a));s+=d*cos(dot(vW.xz,d)*k+uT*sqrt(k*9.8))*.05/(1.+float(i)*.35);}
+s*=smoothstep(500.,20.,distance(vW,cameraPosition));normal=normalize((viewMatrix*vec4(-s.x,1.,-s.y,0.)).xyz);}`); }; return hubMats[m] = o; }
+  if (m === 41) return hubMats[m] = new T.MeshStandardMaterial({color: '#17181b', roughness: .62}); if (m === 40) return hubMats[m] = grime(new T.MeshStandardMaterial({color: '#8a6446', roughness: .6}));
+  if (m === 6) return hubMats[m] = new T.MeshStandardMaterial({color: '#d6dade', roughness: .10, metalness: 1}); if (m === 20) return hubMats[m] = new T.MeshStandardMaterial({color: '#dcdad4', roughness: .62}); if (m === 45) return hubMats[m] = surface(new T.MeshStandardMaterial({color: '#94857d', roughness: .92}), 'Brick', 2.2, .5, .0817);
+  if (m === 50) return hubMats[m] = surface(new T.MeshStandardMaterial({color: '#7e3f2c', roughness: .8}), 'Asphalt', 1.6, .4, .02);
+  if (m === 3) return hubMats[m] = new T.MeshPhysicalMaterial({color: '#dfeaf0', roughness: .04, transparent: true, opacity: .14, depthWrite: false});
+  if (e) { const o = mats[m].clone(); o.emissiveIntensity = e; return hubMats[m] = o; } return mats[m];
+}
+function buildHub() {
+  const L = {...MAPS[1], sun: [-.62, .20, .76], sunC: '#ffc899', hemi: ['#c4c6e0', '#7a6a60', .35], env: .42, fog: ['#d9b09a', 60, 1500], exp: .84}, sc = new T.Scene(); level = L; scene = sc; WET.value = 0; GREY.value = 1;
+  // This sky has its own sun direction, so it needs its own dome.
+  const dome = L.dome = photoSky(L); sc.fog = new T.Fog(...L.fog); sc.add(dome); lightFromSky(L); sc.userData.dome = dome;
+  sun = new T.DirectionalLight(L.sunC, 3.3); sun.castShadow = true; sun.shadow.mapSize.set(coarse ? 1024 : 4096, coarse ? 1024 : 4096); sun.shadow.normalBias = .03; sun.shadow.bias = -.0002; Object.assign(sun.shadow.camera, {left: -30, right: 30, top: 16, bottom: -16, near: 5, far: 130});
+  sun.position.set(...L.sun).normalize().multiplyScalar(60); sc.add(sun, sun.target); sc.add(new T.HemisphereLight(...L.hemi));
+  { const p = C._hubLights() >> 2, n = C.HEAPF32[p], a = C.HEAPF32.slice(p + 1, p + 1 + n * 5); for (let i = 0; i < (coarse ? 5 : n); i++) { const [x, y, z, c, w] = a.subarray(i * 5, i * 5 + 5), l = new T.PointLight(c, 30 * w, 11, 1.8); l.position.set(x, y, z); sc.add(l); } }
+  for (const [g, m] of part(10)) { const k = new T.Mesh(g, hubMat(m)); k.receiveShadow = true; k.castShadow = ![3, 4, 28, 32, 33, 34, 35, 47].includes(m); sc.add(k); }
+  for (let i = 0; i < C._peopleCount(); i++) { const o = clothe(i, part(8, i), new T.Group()); o.position.set(C._person(i, 0), 0, C._person(i, 1)); o.rotation.y = -C._person(i, 2); o.userData.turn = o.rotation.y; sc.add(o); (sc.userData.folk ??= []).push(o); }
+  const strollers = Array.from({length: C._walkerCount()}, (_, i) => Array.from({length: 13}, (_, p) => { const o = clothe(100 + i, part(9, i, p), new T.Group()); sc.add(o); return o; }));
+  const ball = new T.Group(); for (const [g, m] of part(11)) { const k = new T.Mesh(g, m === 50 ? new T.MeshStandardMaterial({color: '#c4581f', roughness: .7}) : mats[m]); k.castShadow = true; ball.add(k); } sc.add(ball);
+  place = {sc, L, dome, sun, strollers, ball, me: null, car: null};
+}
+function dressMe() {
+  if (me) for (const o of me) { place.sc.remove(o); o.traverse(q => q.geometry?.dispose()); }
+  me = Array.from({length: 13}, (_, p) => { const o = clothe(-1, readMesh(['part', 7, p, 0]), new T.Group()); place.sc.add(o); return o; });
+}
+function hub(on) {
+  inHub = on; $('menu').hidden = on || fromHub; $('hub').hidden = !on; keys.clear(); stick = [0, 0]; if (!on) { C._undress(); saveGarage(); return; }
+  if (!place) buildHub(); level = place.L; scene = place.sc; sun = place.sun; renderer.toneMappingExposure = place.L.exp; WET.value = 0; GREY.value = 1; mats[11].color.set(M[11][0]); mats[15].color.set('#a5a5a2'); testView = null; frameNo = 0; slow = 0; camera.clearViewOffset(); camera.near = .06;
+  if (hubCar !== lookOf(-1).join()) { if (place.car) { place.sc.remove(place.car); place.car.traverse(o => { if (o.material && !mats.includes(o.material)) o.material.dispose(); }); } const o = new T.Group(); dress(o, lookOf(-1), null, false); o.position.set(-17.5, .475, 8); o.rotation.y = -.42; place.car = o; place.sc.add(o); hubCar = lookOf(-1).join(); }
+  C._hubLeave(); C._undress(); dressMe(); makeComposer({...place.L, night: true}, place.dome); size(); drawn = ''; hubPanel(-1); last = performance.now(); requestAnimationFrame(hubFrame);
+}
+function leaveSpot() { C._hubLeave(); C._undress(); dressMe(); saveGarage(); hubPanel(-1); $('view').focus?.(); }
+function useSpot(s) {
+  if (s < 0) return;
+  if (s === SPOT.garage) { fromHub = true; hub(false); sit(false); garage(true); return; }
+  C._hubUse(s); hubTab = 0; hubPanel(s);
+}
+const STORE = [['Tops', 5], ['Bottoms', 7], ['Shoes', 9], ['Hats', 11], ['Glasses', 13]], STUDIO = [['Body', 0, 1], ['Hair', 2, 3], ['Beard', 4]];
+function hubPanel(s, focus) {
+  $('shopPanel').hidden = s < 0; $('hubTop').hidden = $('hubHelp').hidden = $('emotes').hidden = s >= 0; if (s < 0) return;
+  $('shopName').textContent = str(C._spotName(s)); $('shopCash').textContent = '$' + C._getCash().toLocaleString(); const box = $('shopOpts'), kids = [], tabs = s === SPOT.clothes ? STORE : s === SPOT.studio ? STUDIO : [];
+  $('shopTabs').replaceChildren(...tabs.map(([t], i) => { const b = el('button', '', t); b.dataset.f = 't' + i; b.setAttribute('aria-pressed', i === hubTab); b.onclick = () => { hubTab = i; C._undress(); dressMe(); hubPanel(s, 't' + i); }; return b; })); $('shopTabs').hidden = !tabs.length;
+  const swatches = o => { const w = el('div', 'swatches'); for (let c = 0; c < C._wearChoices(o); c++) { const b = el('button'); b.style.setProperty('--c', hex(C._wearSwatch(o, c))); b.title = str(C._wearChoice(o, c)); b.setAttribute('aria-label', b.title); b.setAttribute('aria-pressed', c === C._getTrial(o)); b.dataset.f = o + '-' + c; b.onclick = () => { C._tryOn(o, c); saveGarage(); dressMe(); hubPanel(s, b.dataset.f); }; w.append(b); } return w; };
+  if (s === SPOT.clothes) {
+    const o = STORE[hubTab][1], now = C._getTrial(o), list = el('div', 'carlist');
+    if (o !== 13) { kids.push(el('p', 'hint', 'Colour: ' + str(C._wearChoice(o + 1, C._getTrial(o + 1))) + '. Changing it is free.'), swatches(o + 1)); }
+    for (let c = 0; c < C._wearChoices(o); c++) { const own = C._wearOwned(o, c), price = C._wearPrice(o, c), row = el('div', 'item' + (c === now ? ' on' : '')), b = el('button', 'try'); b.append(el('b', '', str(C._wearChoice(o, c))), el('span', '', own ? (C._getWorn(o) === c ? 'Wearing' : 'Yours') : c === now ? 'Trying on' : 'Tap to try on')); b.setAttribute('aria-pressed', c === now); b.dataset.f = 'i' + c; b.onclick = () => { C._tryOn(o, c); saveGarage(); dressMe(); hubPanel(s, b.dataset.f); }; row.append(b);
+      if (!own) { const buy = el('button', 'buy', '$' + price.toLocaleString()); buy.setAttribute('aria-label', `Buy ${str(C._wearChoice(o, c))} for $${price}`); buy.disabled = price > C._getCash(); buy.onclick = () => { if (C._buyWear(o, c)) { saveGarage(); dressMe(); hubPanel(s, b.dataset.f); } }; row.append(buy); } list.append(row); }
+    kids.push(list);
+  } else if (s === SPOT.studio) {
+    for (const o of STUDIO[hubTab].slice(1)) { kids.push(el('h3', '', str(C._wearName(o)))); if (C._wearSwatch(o, 0) >= 0) { kids.push(swatches(o)); continue; } const w = el('div', 'chips'); for (let c = 0; c < C._wearChoices(o); c++) { const b = el('button', '', str(C._wearChoice(o, c))); b.setAttribute('aria-pressed', c === C._getTrial(o)); b.dataset.f = o + '-' + c; b.onclick = () => { C._tryOn(o, c); saveGarage(); dressMe(); hubPanel(s, b.dataset.f); }; w.append(b); } kids.push(w); }
+    if (hubTab && C._getTrial(11) > 1) kids.push(el('p', 'hint', 'Your hat covers some of your hair. Take it off at Threadline.'));
+  } else if (s === SPOT.cafe) {
+    kids.push(el('p', 'hint', C._getBoost() ? `Your next event pays ${C._getBoost()}% more.` : 'A drink raises what your next event pays.'));
+    for (let i = 0; i < C._drinkCount(); i++) { const row = el('div', 'tune'), t = el('div'), b = el('button', 'buy', '$' + C._drinkInfo(i, 0)); t.append(el('b', '', str(C._drinkText(i, 0))), el('span', 'hint', str(C._drinkText(i, 1)))); b.disabled = C._drinkInfo(i, 0) > C._getCash() || C._getBoost() >= C._drinkInfo(i, 1); b.onclick = () => { if (C._orderDrink(i)) { saveGarage(); hubPanel(s); } }; row.append(t, b); kids.push(row); }
+  } else if (s === SPOT.arcade) {
+    const row = el('div', 'tree'); for (let i = 0; i < 4; i++) row.append(el('i')); kids.push(el('p', 'hint', 'Three ambers, then green. Hit the button on green, not before. Under 0.20 s wins $250.'), row, el('p', 'result'), Object.assign(el('button', 'big', 'Play for $25'), {id: 'playBtn', onclick: act}));
+  } else if (s === SPOT.court) {
+    const m = el('div', 'meter'); m.append(el('i', 'band'), el('i', 'needle')); kids.push(el('p', 'hint', 'Five throws. Let go while the needle is in the band. $20 a basket, $100 extra for all five.'), m, el('p', 'result'), Object.assign(el('button', 'big', 'Play for $25'), {id: 'playBtn', onclick: act}));
+  } else if (s === SPOT.race) {
+    kids.push(el('p', 'hint', 'Pick a map and an event. Laps and rivals follow the main menu.'), el('h3', '', 'Map')); const chips = (list, key) => { const w = el('div', 'chips'); list.forEach(([n], i) => { const b = el('button', '', n); b.dataset.f = key + i; b.setAttribute('aria-pressed', pick[key] === i); b.onclick = () => { pick[key] = i; [...$(key === 'map' ? 'maps' : 'modes').children].forEach((q, j) => q.setAttribute('aria-pressed', j === i)); hubPanel(s, b.dataset.f); }; w.append(b); }); return w; };
+    kids.push(chips(MAPS.map(m => [m.name]), 'map'), el('h3', '', 'Event'), chips(MODES, 'mode'), Object.assign(el('button', 'big', 'Drive'), {onclick: () => { hub(false); play(); }}));
+  }
+  const top = box.scrollTop; box.replaceChildren(...kids); box.scrollTop = focus?.startsWith('t') ? 0 : top; if (focus) document.querySelector(`#shopPanel [data-f="${focus}"]`)?.focus({preventScroll: true}); drawn = '';
+}
+function act() { C._hubAct(); $('shopCash').textContent = '$' + C._getCash().toLocaleString(); }
+function drawGames() { // lamps and needle in the open panel
+  const s = hs[1]; if (s === SPOT.arcade) {
+    const [st, amb, time, prize, foul] = hs.slice(16, 21); [...document.querySelectorAll('.tree i')].forEach((l, i) => l.className = i < 3 ? (st === 1 && i < amb ? 'amber' : '') : st === 2 ? 'green' : foul ? 'red' : '');
+    const key = [st, foul, prize].join(); if (key !== drawn) { drawn = key; $('playBtn').textContent = st === 1 || st === 2 ? 'Hit it' : 'Play for $25'; document.querySelector('#shopPanel .result').textContent = st !== 3 ? '' : foul ? 'Too soon. Wait for green.' : `${time.toFixed(3)} s. ` + (prize ? `You won $${prize}.` : 'No prize this time.'); $('shopCash').textContent = '$' + C._getCash().toLocaleString(); if (st === 3) saveGarage(); }
+  } else if (s === SPOT.court) {
+    const [st, shot, made, prize, needle, band, ok, ideal] = hs.slice(21, 29), b = document.querySelector('.band'), n = document.querySelector('.needle'); b.style.left = (ideal - band) * 100 + '%'; b.style.width = band * 200 + '%'; n.style.left = (st === 1 || st === 2 ? needle : 0) * 100 + '%';
+    const key = [st, shot, made].join(); if (key !== drawn) { drawn = key; $('playBtn').textContent = st === 1 ? 'Throw' : st === 2 ? '…' : 'Play for $25'; document.querySelector('#shopPanel .result').textContent = st === 0 ? '' : st === 3 ? `${made} of 5. ` + (prize ? `You won $${prize}.` : 'No prize this time.') : `Throw ${Math.min(5, shot + 1)} of 5, ${made} in.`; $('shopCash').textContent = '$' + C._getCash().toLocaleString(); if (st === 3) saveGarage(); }
+  }
+}
+function hubFrame(now) {
+  if (!inHub) return; requestAnimationFrame(hubFrame); const dt = T.MathUtils.clamp((now - last) / 1000 || .016, 0, .05); last = now;
+  const k = (...a) => a.some(x => keys.has(x)) ? 1 : 0; let f = k('KeyW', 'ArrowUp') - k('KeyS', 'ArrowDown') - stick[1], r = k('KeyD', 'ArrowRight') - k('KeyA', 'ArrowLeft') + stick[0], run = k('ShiftLeft', 'ShiftRight') || Math.hypot(...stick) > .95;
+  let p; try { p = [...navigator.getGamepads()].find(Boolean); } catch { /* blocked in this frame */ }
+  if (p) { const x = i => Math.abs(p.axes[i] || 0) > .15 ? p.axes[i] : 0, b = i => p.buttons[i]?.value || 0, hit = i => b(i) > .5 && !(hubPad[i] > .5); f -= x(1); r += x(0); run ||= b(10) > .5 || b(7) > .5; C._hubLook(x(2) * dt * 2.4, -x(3) * dt * 1.6); if (hit(0)) hs[1] === SPOT.arcade || hs[1] === SPOT.court ? act() : hs[1] < 0 && useSpot(hs[0]); if (hit(1) && hs[1] >= 0) leaveSpot(); hubPad = p.buttons.map(q => q.value); if (!inHub) return; }
+  C._hubTick(dt, T.MathUtils.clamp(f, -1, 1), T.MathUtils.clamp(r, -1, 1), run ? 1 : 0); hubDraw(dt, now);
+}
+function setPose(list, who) { const p = C._hubPose(who) >> 2, a = C.HEAPF32; list.forEach((o, i) => { const q = p + i * 7; o.position.set(a[q], a[q + 1], a[q + 2]); o.quaternion.set(a[q + 3], a[q + 4], a[q + 5], a[q + 6]); }); }
+function hubDraw(dt, now) {
+  const p = C._hubState(dt) >> 2; hs = Array.from(C.HEAPF32.subarray(p, p + 29));
+  setPose(me, -1); place.strollers.forEach((s, i) => setPose(s, i)); place.ball.position.set(...hs.slice(13, 16));
+  scene.userData.folk.forEach((o, i) => { o.rotation.y = o.userData.turn + .035 * Math.sin(now * .0009 + i * 2); o.rotation.z = .006 * Math.sin(now * .0012 + i); });
+  if (hubMats[28]) hubMats[28].userData.t.value = now / 1000;
+  camera.position.set(...hs.slice(6, 9)); camera.lookAt(...hs.slice(9, 12)); camera.fov = hs[12]; const w = innerWidth, h = innerHeight, tall = w < h; if (tall) camera.fov *= hs[1] >= 0 ? 1.55 : 1.25;
+  if (testView) { camera.position.set(...testView[0]); camera.lookAt(...testView[1]); camera.fov = testView[2]; camera.clearViewOffset(); } else if (hs[1] >= 0) tall ? camera.setViewOffset(w, h, 0, h * .22, w, h) : camera.setViewOffset(w, h, Math.min(400, w * .4) / 2, 0, w, h); else camera.clearViewOffset();
+  camera.updateProjectionMatrix(); const close = hs[1] < 0 && Math.hypot(hs[6] - hs[2], hs[8] - hs[4]) < .75; for (const o of me) o.visible = !close || !!testView;
+  $('prompt').hidden = hs[0] < 0 || hs[1] >= 0; if (hs[0] >= 0) { const t = `${str(C._spotName(hs[0]))}: ${str(C._spotAction(hs[0])).toLowerCase()}`; if ($('promptT').textContent !== t) $('promptT').textContent = t; } $('hubCash').textContent = '$' + C._getCash().toLocaleString();
+  if (hs[1] === SPOT.arcade || hs[1] === SPOT.court) drawGames();
+  place.dome.position.copy(camera.position); slow = dt > .04 ? slow + 1 : Math.max(0, slow - 1); if (slow > 60 && ao?.enabled) { ao.enabled = false; slow = 0; }
+  frameNo++; composer ? composer.render() : renderer.render(scene, camera);
+}
+{ // left thumb walks, anything else looks around
+  const v = $('view'); v.addEventListener('pointerdown', e => { if (!inHub) return; v.setPointerCapture(e.pointerId); hubDrag[e.pointerId] = {x: e.clientX, y: e.clientY, ox: e.clientX, oy: e.clientY, walk: e.pointerType === 'touch' && e.clientX < innerWidth * .45 && hs[1] < 0}; });
+  v.addEventListener('pointermove', e => { const d = inHub && hubDrag[e.pointerId]; if (!d) return; if (d.walk) { stick = [T.MathUtils.clamp((e.clientX - d.ox) / 60, -1, 1), T.MathUtils.clamp((e.clientY - d.oy) / 60, -1, 1)]; return; } C._hubLook((e.clientX - d.x) * (hs[1] < 0 ? .005 : -.008), (e.clientY - d.y) * (hs[1] < 0 ? -.004 : .005)); d.x = e.clientX; d.y = e.clientY; });
+  const up = e => { if (hubDrag[e.pointerId]?.walk) stick = [0, 0]; delete hubDrag[e.pointerId]; }; v.addEventListener('pointerup', up); v.addEventListener('pointercancel', up);
+  v.addEventListener('wheel', e => { if (inHub) { e.preventDefault(); C._hubZoom(Math.exp(e.deltaY * .001)); } }, {passive: false});
+}
+$('prompt').onclick = () => useSpot(hs[0]); $('shopClose').onclick = leaveSpot; $('hubLeave').onclick = () => hub(false); $('toHub').onclick = () => hub(true);
+for (const b of document.querySelectorAll('#emotes button')) b.onclick = () => C._hubEmote(+b.dataset.a);
+addEventListener('keydown', e => { if (!inHub) return; const typing = e.target.closest?.('button,select,input');
+  if (/^Arrow|^Space/.test(e.code) && !typing) e.preventDefault(); if (e.repeat) return;
+  if (e.code === 'Escape') hs[1] >= 0 ? leaveSpot() : hub(false); else if (e.code === 'KeyE' && hs[1] < 0) { useSpot(hs[0]); e.stopImmediatePropagation(); } else if (e.code === 'Space' && (hs[1] === SPOT.arcade || hs[1] === SPOT.court)) { e.preventDefault(); act(); } else if (/^Digit[1-4]$/.test(e.code) && hs[1] < 0) C._hubEmote([2, 3, 7, 1][e.code[5] - 1]);
+  keys.add(e.code); });
 
 function begin() { C._start(pick.map, pick.mode, +$('laps').value, +$('diff').value, $('wet').checked ? 1 : 0, $('arcade').checked ? 1 : 0, $('manual').checked ? 1 : 0); }
 function play() {
@@ -571,5 +707,5 @@ try {
   for (let o = 0; o < C._optionCount(); o++) OPT[str(C._optionName(o))] = o; loadGarage();
   choose('maps', MAPS.map(m => [m.name, m.note]), 'map', outline); choose('modes', MODES, 'mode');
   initGraphics(); $('load').hidden = true; $('setup').hidden = false;
-  window.apexTest = {camera: () => camera, garage, sit, look: (a, h) => { seat.a = a; seat.h = h; orbit.idle = -1e9; }, dress: a => { a.forEach(([o, c]) => C._setLook(OPT[o], c)); if (inShop) { dressShop(); drawPanel(); } }, tab: t => { tab = t; drawPanel(); }, play, pick, keys, step: (s, i) => { for (let t = 0; t < s; t += 1 / 30) C._tick(1 / 30, ...i); }, setCam: c => cam = c, view: v => testView = v, car: () => cars[0].o, info: () => renderer.info, sample: (s, y) => { const p = C._roadPoint(s, y) >> 2; return Array.from(C.HEAPF32.subarray(p, p + 3)); }};
+  window.apexTest = {hub, useSpot, leaveSpot, hubTab: (s, i) => { hubTab = i; hubPanel(s); }, wear: a => { a.forEach(([o, c]) => { C._setOwnedMask(o, -1); C._tryOn(o, c); }); dressMe(); }, at: (x, y, yaw) => C._hubPlace(x, y, yaw), core: () => C, state: () => hs, hubStep: (s, f, r, q) => { for (let t = 0; t < s; t += 1 / 60) C._hubTick(1 / 60, f, r, q ? 1 : 0); }, camera: () => camera, garage, sit, look: (a, h) => { seat.a = a; seat.h = h; orbit.idle = -1e9; }, dress: a => { a.forEach(([o, c]) => C._setLook(OPT[o], c)); if (inShop) { dressShop(); drawPanel(); } }, tab: t => { tab = t; drawPanel(); }, play, pick, keys, step: (s, i) => { for (let t = 0; t < s; t += 1 / 30) C._tick(1 / 30, ...i); }, setCam: c => cam = c, view: v => testView = v, car: () => cars[0].o, info: () => renderer.info, sample: (s, y) => { const p = C._roadPoint(s, y) >> 2; return Array.from(C.HEAPF32.subarray(p, p + 3)); }};
 } catch (e) { $('load').textContent = 'The preview could not start here: ' + e.message + '. A desktop browser with WebGL 2 is needed.'; }

@@ -254,10 +254,10 @@ void AApexCar::ApplyLook(FApexCarMeshes& Meshes, const apex::CarLook& Look)
 	GlowLight->SetIntensity(Look.pick[CL::Glow] ? 3.f : 0.f);
 }
 
-void AApexCar::ShowAt(const FVector& Where)
+void AApexCar::ShowAt(const FVector& Where, const FQuat& Facing)
 {
 	Chassis->SetSimulatePhysics(false);
-	SetActorLocationAndRotation(Where, FQuat::Identity, false, nullptr, ETeleportType::TeleportPhysics);
+	SetActorLocationAndRotation(Where, Facing, false, nullptr, ETeleportType::TeleportPhysics);
 	bShowroom = true;
 }
 

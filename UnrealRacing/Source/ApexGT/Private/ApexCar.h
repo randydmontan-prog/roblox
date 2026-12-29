@@ -51,7 +51,7 @@ public:
 	/** Swaps parts and materials to match; safe to call at any time. */
 	void ApplyLook(FApexCarMeshes& Meshes, const apex::CarLook& Look);
 	/** Stands the car in the garage, engine off, for the orbiting camera. */
-	void ShowAt(const FVector& Where);
+	void ShowAt(const FVector& Where, const FQuat& Facing = FQuat::Identity);
 	/** Holds a car still for menus and pause; resumes from the simulated state. */
 	void SetFrozen(bool bFrozen, const apex::CarSlot& Slot);
 	/** Slow orbit around the car, for the menu. */

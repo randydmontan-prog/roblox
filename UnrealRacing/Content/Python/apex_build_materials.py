@@ -32,7 +32,7 @@ def import_textures():
 
 
 # Raise this whenever meshes, material slots or graphs change: older baked content is then rebuilt.
-BAKE_VERSION = 3
+BAKE_VERSION = 4
 STAMP = unreal.Paths.project_content_dir() + "Generated/bake_version.txt"
 
 

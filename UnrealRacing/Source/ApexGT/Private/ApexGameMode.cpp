@@ -2,6 +2,7 @@
 
 #include "ApexBridge.h"
 #include "ApexGarageRoom.h"
+#include "ApexHubScene.h"
 #include "ApexHUD.h"
 #include "ApexSave.h"
 #include "ApexWorld.h"
@@ -58,6 +59,10 @@ void AApexGameMode::BeginPlay()
 	for (int32 I = 0; I < apex::Garage::PartCount; ++I) Setup.garage.level[I] = FMath::Clamp(Profile->Upgrades[I], 0, 3);
 
 	for (int32 I = 0; I < apex::CarLook::OptionCount && I < Profile->Look.Num(); ++I) Setup.look.set(I, Profile->Look[I]);
+	for (int32 I = 0; I < apex::Outfit::OptionCount && I < Profile->Clothes.Num(); ++I) Closet.owned[I] = uint32(Profile->Clothes[I]);
+	for (int32 I = 0; I < apex::Outfit::OptionCount && I < Profile->Outfit.Num(); ++I) Closet.wear(I, Profile->Outfit[I]);
+	Closet.boost = FMath::Clamp(Profile->Boost, 0, 25);
+	Trial = Closet.worn;
 
 	bBenchmark = FParse::Param(FCommandLine::Get(), TEXT("ApexBenchmark"));
 	if (bBenchmark)
@@ -181,7 +186,9 @@ void AApexGameMode::Tick(float DeltaSeconds)
 	if (Screen == EScreen::Loading)
 	{
 		// Give the HUD a frame to show the loading card before the work blocks the thread.
-		if (--LoadingFrames <= 0) StartEvent(bLoadIntoMenu);
+		if (--LoadingFrames > 0) return;
+		StartEvent(bLoadIntoMenu);
+		if (bHubNext) OpenHub(true);
 		return;
 	}
 	if (Screen == EScreen::Menu)
@@ -195,6 +202,11 @@ void AApexGameMode::Tick(float DeltaSeconds)
 	{
 		GarageInput(PC);
 		Cars[0]->UpdateVisuals(Session.cars[0], DeltaSeconds, 0.f);
+		return;
+	}
+	if (Screen == EScreen::Hub)
+	{
+		HubInput(PC, DeltaSeconds);
 		return;
 	}
 	auto Load = [this](bool bMenu) { bLoadIntoMenu = bMenu; LoadingFrames = 2; Screen = EScreen::Loading; };
@@ -300,7 +312,8 @@ void AApexGameMode::RunBenchmark(float DeltaSeconds)
 void AApexGameMode::FinishEvent()
 {
 	bPaidOut = true;
-	Setup.garage.cash += Session.reward;
+	PaidOut = Closet.payout(Session.reward);
+	Setup.garage.cash += PaidOut;
 	Save();
 	Screen = EScreen::Results;
 }
@@ -311,6 +324,10 @@ void AApexGameMode::Save()
 	for (int32 I = 0; I < apex::Garage::PartCount; ++I) Profile->Upgrades[I] = Setup.garage.level[I];
 	Profile->Look.Reset();
 	for (int32 I = 0; I < apex::CarLook::OptionCount; ++I) Profile->Look.Add(Setup.look.pick[I]);
+	Profile->Outfit.Reset();
+	Profile->Clothes.Reset();
+	for (int32 I = 0; I < apex::Outfit::OptionCount; ++I) { Profile->Outfit.Add(Closet.worn[I]); Profile->Clothes.Add(int32(Closet.owned[I])); }
+	Profile->Boost = Closet.boost;
 	UGameplayStatics::SaveGameToSlot(Profile, SaveSlot, 0);
 }
 
@@ -322,6 +339,7 @@ void AApexGameMode::MenuInput(const APlayerController* PC)
 	if (Pressed(PC, {EKeys::Right, EKeys::D, EKeys::Gamepad_DPad_Right})) Change(1);
 	if (!Pressed(PC, {EKeys::Enter, EKeys::SpaceBar, EKeys::Gamepad_FaceButton_Bottom})) return;
 	if (Row == RowStart) { bLoadIntoMenu = false; LoadingFrames = 2; Screen = EScreen::Loading; }
+	else if (Row == RowHub) OpenHub(true);
 	else if (Row == RowGarage) OpenGarage(true);
 	else Change(1);
 }
@@ -356,9 +374,11 @@ void AApexGameMode::DescribeRow(int32 Index, FString& Label, FString& Value) con
 {
 	Value.Reset();
 	if (Screen == EScreen::Garage) { DescribeGarageRow(Index, Label, Value); return; }
+	if (Screen == EScreen::Hub) { DescribeHubRow(Index, Label, Value); return; }
 	switch (Index)
 	{
 	case RowStart: Label = TEXT("Start event"); break;
+	case RowHub: Label = TEXT("Hub"); Value = TEXT("Tidewater Row"); break;
 	case RowGarage: Label = TEXT("Garage"); Value = UTF8_TO_TCHAR(apex::carModel(Setup.look.pick[apex::CarLook::Model]).name); break;
 	case RowMap: Label = TEXT("Map"); Value = MapName(Setup.map); break;
 	case RowMode: Label = TEXT("Event"); Value = UTF8_TO_TCHAR(apex::modeName(Setup.mode)); break;
@@ -384,6 +404,8 @@ void AApexGameMode::OpenGarage(bool bOpen)
 	{
 		Save();
 		// Rebuild the grid, so the new car stands on it with its own weight and power.
+		bHubNext = bGarageFromHub;
+		bGarageFromHub = false;
 		bLoadIntoMenu = true;
 		LoadingFrames = 2;
 		Screen = EScreen::Loading;
@@ -426,4 +448,204 @@ void AApexGameMode::DescribeGarageRow(int32 Index, FString& Label, FString& Valu
 	const int32 Part = Index - GarageUpgrades;
 	Label = FString::Printf(TEXT("Upgrade %s"), *FString(UTF8_TO_TCHAR(apex::Garage::partName(Part))).ToLower());
 	Value = Setup.garage.level[Part] >= 3 ? FString(TEXT("Level 3, full")) : FString::Printf(TEXT("Level %d, next $%d"), Setup.garage.level[Part], Setup.garage.price(Part));
+}
+
+const apex::Hub* AApexGameMode::GetHub() const { return Screen == EScreen::Hub && HubScene ? &HubScene->Visit : nullptr; }
+
+void AApexGameMode::OpenHub(bool bOpen)
+{
+	bHubNext = false;
+	APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	Row = bOpen ? 0 : int32(RowHub);
+	if (!bOpen)
+	{
+		LeaveShop();
+		HubScene->SetOpen(false);
+		bLoadIntoMenu = true; // puts the car back on the grid and the camera back on the car
+		LoadingFrames = 2;
+		Screen = EScreen::Loading;
+		return;
+	}
+	if (!HubScene)
+	{
+		HubScene = GetWorld()->SpawnActor<AApexHubScene>();
+		HubScene->Build();
+	}
+	HubScene->SetOpen(true);
+	HubScene->Visit.leave();
+	Trial = Closet.worn;
+	HubScene->Dress(Trial);
+	HubScene->Step(0.f, 0, 0, false, Setup.garage.cash);
+	const FTransform Bay = AApexHubScene::CarSpot();
+	Cars[0]->ShowAt(Bay.GetLocation(), Bay.GetRotation());
+	PC->SetViewTarget(HubScene);
+	Screen = EScreen::Hub;
+}
+
+/** Hands back whatever was tried on and not bought. */
+void AApexGameMode::LeaveShop()
+{
+	HubScene->Visit.leave();
+	Row = 0;
+	Trial = Closet.worn;
+	HubScene->Dress(Trial);
+	Save();
+}
+
+TArray<int32> AApexGameMode::HubRows() const
+{
+	using O = apex::Outfit;
+	TArray<int32> Out;
+	const apex::Hub* H = GetHub();
+	if (!H || H->busy < 0) return Out;
+	auto Add = [&Out](std::initializer_list<int32> List) { for (int32 I : List) Out.Add(I); };
+	switch (H->busy)
+	{
+	case apex::Hub::Clothes: Add({O::Top, O::TopColour, O::Bottoms, O::BottomsColour, O::Shoes, O::ShoesColour, O::Hat, O::HatColour, O::Glasses}); break;
+	case apex::Hub::Studio: Add({O::Build, O::Skin, O::Hair, O::HairColour, O::Beard}); break;
+	case apex::Hub::Cafe: for (int32 I = 0; I < apex::Hub::kDrinks; ++I) Out.Add(HubDrink + I); break;
+	case apex::Hub::RaceBoard: Add({HubMap, HubMode, HubDrive}); break;
+	default: Add({HubPlay}); break;
+	}
+	Out.Add(HubDone);
+	return Out;
+}
+
+int32 AApexGameMode::GetSwatch(int32 Index) const
+{
+	if (Screen == EScreen::Garage) return Index < apex::CarLook::OptionCount ? apex::CarLook::swatch(Index, Setup.look.pick[Index]) : -1;
+	const TArray<int32> Rows = HubRows();
+	return Rows.IsValidIndex(Index) && Rows[Index] < apex::Outfit::OptionCount ? apex::Outfit::swatch(Rows[Index], Trial[Rows[Index]]) : -1;
+}
+
+void AApexGameMode::DescribeHubRow(int32 Index, FString& Label, FString& Value) const
+{
+	const TArray<int32> Rows = HubRows();
+	const int32 Id = Rows.IsValidIndex(Index) ? Rows[Index] : int32(HubDone);
+	const apex::Hub* H = GetHub();
+	if (Id < apex::Outfit::OptionCount)
+	{
+		const int32 Choice = Trial[Id], Price = apex::Wardrobe::price(Id, Choice);
+		Label = UTF8_TO_TCHAR(apex::Outfit::optionName(Id));
+		Value = UTF8_TO_TCHAR(apex::Outfit::choiceName(Id, Choice));
+		if (!Closet.owns(Id, Choice)) Value += FString::Printf(TEXT("  $%d"), Price);
+	}
+	else if (Id >= HubDrink && Id < HubPlay)
+	{
+		Label = UTF8_TO_TCHAR(apex::Hub::drink(Id - HubDrink).name);
+		Value = FString::Printf(TEXT("+%d%% next event  $%d"), apex::Hub::drink(Id - HubDrink).boost, apex::Hub::drink(Id - HubDrink).price);
+	}
+	else if (Id == HubPlay)
+	{
+		const bool bReact = H && (H->lights3.state == apex::ReactionGame::Staging || H->lights3.state == apex::ReactionGame::Go);
+		const bool bThrow = H && (H->hoop.state == apex::HoopGame::Aim || H->hoop.state == apex::HoopGame::Fly);
+		Label = bReact ? TEXT("Hit it on green") : bThrow ? TEXT("Throw") : TEXT("Play");
+		if (!bReact && !bThrow) Value = FString::Printf(TEXT("$%d"), int32(apex::HoopGame::kFee));
+	}
+	else if (Id == HubMap) { Label = TEXT("Map"); Value = MapName(Setup.map); }
+	else if (Id == HubMode) { Label = TEXT("Event"); Value = UTF8_TO_TCHAR(apex::modeName(Setup.mode)); }
+	else Label = Id == HubDrive ? TEXT("Drive") : TEXT("Done");
+}
+
+FString AApexGameMode::GetHubNote() const
+{
+	const apex::Hub* H = GetHub();
+	if (!H) return FString();
+	switch (H->busy)
+	{
+	case apex::Hub::Clothes: return TEXT("Left and right try things on. Enter buys.");
+	case apex::Hub::Cafe: return Closet.boost > 0 ? FString::Printf(TEXT("Your next event pays %d%% more."), Closet.boost) : FString(TEXT("A drink raises what your next event pays."));
+	case apex::Hub::Arcade:
+		if (H->lights3.state != apex::ReactionGame::Done) return TEXT("Three ambers, then green. Not before.");
+		return H->lights3.foul ? FString(TEXT("Too soon. Wait for green.")) : FString::Printf(TEXT("%.3f s. You won $%d."), H->lights3.time, H->lights3.prize);
+	case apex::Hub::Court:
+		if (H->hoop.state == apex::HoopGame::Off) return TEXT("Let go while the needle is in the band.");
+		if (H->hoop.state == apex::HoopGame::Done) return FString::Printf(TEXT("%d of 5. You won $%d."), H->hoop.made, H->hoop.prize);
+		return FString::Printf(TEXT("Throw %d of 5, %d in."), FMath::Min(5, H->hoop.shot + 1), H->hoop.made);
+	default: return FString();
+	}
+}
+
+void AApexGameMode::HubInput(APlayerController* PC, float DeltaSeconds)
+{
+	apex::Hub& H = HubScene->Visit;
+	int32& Cash = Setup.garage.cash;
+	const bool bShop = H.busy >= 0, bConfirm = Pressed(PC, {EKeys::Enter, EKeys::SpaceBar, EKeys::Gamepad_FaceButton_Bottom});
+	const bool bBack = Pressed(PC, {EKeys::Escape, EKeys::BackSpace, EKeys::Gamepad_FaceButton_Right});
+	auto Stick = [PC](const FKey& Key) { const float V = PC->GetInputAnalogKeyState(Key); return FMath::Abs(V) < 0.15f ? 0.0 : double(V); };
+
+	float MouseX = 0.f, MouseY = 0.f;
+	PC->GetInputMouseDelta(MouseX, MouseY);
+	const double Way = bShop ? -1.0 : 1.0; // in a shop the stick turns the figure instead
+	H.look(Way * (MouseX * 0.045 + Stick(EKeys::Gamepad_RightX) * DeltaSeconds * 2.4), MouseY * 0.030 + Stick(EKeys::Gamepad_RightY) * DeltaSeconds * 1.6);
+
+	double Ahead = 0.0, Right = 0.0;
+	const int32 WasDone = int32(H.lights3.state == apex::ReactionGame::Done) + int32(H.hoop.state == apex::HoopGame::Done);
+	if (!bShop)
+	{
+		Ahead = double(Held(PC, {EKeys::W, EKeys::Up})) - double(Held(PC, {EKeys::S, EKeys::Down})) + Stick(EKeys::Gamepad_LeftY);
+		Right = double(Held(PC, {EKeys::D, EKeys::Right})) - double(Held(PC, {EKeys::A, EKeys::Left})) + Stick(EKeys::Gamepad_LeftX);
+		if (Pressed(PC, {EKeys::One, EKeys::Gamepad_DPad_Up})) H.emote(apex::Motion::Wave);
+		if (Pressed(PC, {EKeys::Two, EKeys::Gamepad_DPad_Right})) H.emote(apex::Motion::Dance);
+		if (Pressed(PC, {EKeys::Three, EKeys::Gamepad_DPad_Down})) H.emote(apex::Motion::Cheer);
+		if (bBack) { OpenHub(false); return; }
+		const int32 Near = H.near();
+		if (Near >= 0 && (bConfirm || Pressed(PC, {EKeys::E})))
+		{
+			if (Near == apex::Hub::GarageDoor)
+			{
+				HubScene->SetOpen(false);
+				PC->SetViewTarget(Cars[0]);
+				bGarageFromHub = true;
+				OpenGarage(true);
+				return;
+			}
+			H.use(Near);
+			Row = 0;
+		}
+	}
+	else
+	{
+		const TArray<int32> Rows = HubRows();
+		if (Pressed(PC, {EKeys::Up, EKeys::W, EKeys::Gamepad_DPad_Up})) Row = Cycle(Row, -1, Rows.Num());
+		if (Pressed(PC, {EKeys::Down, EKeys::S, EKeys::Gamepad_DPad_Down})) Row = Cycle(Row, 1, Rows.Num());
+		const int32 Id = Rows[FMath::Clamp(Row, 0, Rows.Num() - 1)];
+		const int32 Move = int32(Pressed(PC, {EKeys::Right, EKeys::D, EKeys::Gamepad_DPad_Right})) - int32(Pressed(PC, {EKeys::Left, EKeys::A, EKeys::Gamepad_DPad_Left}));
+		if (bBack || (bConfirm && Id == HubDone)) LeaveShop();
+		else if (Id < apex::Outfit::OptionCount)
+		{
+			if (Move)
+			{
+				Trial.set(Id, Trial[Id] + Move);
+				if (Closet.wear(Id, Trial[Id])) Save();
+				HubScene->Dress(Trial);
+			}
+			else if (bConfirm && Closet.buy(Id, Trial[Id], Cash)) Save();
+		}
+		else if (Id >= HubDrink && Id < HubPlay) { if (bConfirm && apex::Hub::order(Id - HubDrink, Closet, Cash)) Save(); }
+		else if (Id == HubMap && Move) Setup.map = Cycle(Setup.map, Move, apex::Track::kMapCount);
+		else if (Id == HubMode && Move) Setup.mode = apex::GameMode(Cycle(int32(Setup.mode), Move, int32(apex::GameMode::Count)));
+		else if (Id == HubDrive && bConfirm)
+		{
+			LeaveShop();
+			HubScene->SetOpen(false);
+			bLoadIntoMenu = false;
+			LoadingFrames = 2;
+			Screen = EScreen::Loading;
+			return;
+		}
+		else if (Id == HubPlay && bConfirm)
+		{
+			if (H.busy == apex::Hub::Arcade)
+			{
+				if (H.lights3.state == apex::ReactionGame::Staging || H.lights3.state == apex::ReactionGame::Go) H.lights3.press(Cash);
+				else H.lights3.start(Cash, H.dice.next01());
+			}
+			else if (H.hoop.state == apex::HoopGame::Aim) H.hoop.release();
+			else H.hoop.start(Cash);
+		}
+	}
+	HubScene->Step(DeltaSeconds, FMath::Clamp(Ahead, -1.0, 1.0), FMath::Clamp(Right, -1.0, 1.0), Held(PC, {EKeys::LeftShift, EKeys::RightShift, EKeys::Gamepad_RightTrigger}), Cash);
+	if (int32(H.lights3.state == apex::ReactionGame::Done) + int32(H.hoop.state == apex::HoopGame::Done) > WasDone) Save();
+	Cars[0]->UpdateVisuals(Session.cars[0], DeltaSeconds, 0.f);
 }

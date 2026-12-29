@@ -22,6 +22,7 @@ enum class Mat : uint8_t
 	Brick, Stone, Paving, Atlas, YellowLine, BikeLane,
 	Hood, Stripe, Sash,
 	Trim, Dial, // cabin colour and instrument light, set per car
+	Skin, Lip, Hair, Top, TopTrim, Bottoms, Shoe, Sole, Hat, // people, coloured per outfit
 	Count
 };
 constexpr int kMatCount = int(Mat::Count);
@@ -2230,6 +2231,7 @@ private:
 		for (int k = -1; k <= 1; k += 2) m.box(neon == Mat::NeonPink ? Mat::NeonCyan : Mat::NeonPink, b + Vec3(.8 * k, -hy - .84, h * .5 + 1.6), {.08, .05, h * .5 + 1.2});
 		m.box(Mat::LitWindow, b + Vec3(0, -hy - .06, 1.5), {hx * .8, .08, 1.3});
 	}
+public:
 	static void palm(Mesh& m, const Vec3& b, double h, Rng& g)
 	{
 		// Curved trunk built from tapering segments, then arching two-sided fronds.

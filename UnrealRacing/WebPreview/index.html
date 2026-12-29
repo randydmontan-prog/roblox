@@ -58,8 +58,20 @@ li b{color:var(--sea);font-weight:600}
 .carlist span{font-weight:400;font-size:14px;opacity:.85}.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:4px}.stats i{display:block;height:5px;margin-top:3px;background:linear-gradient(90deg,currentColor var(--v),#8886 var(--v))}
 .tune{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:8px 0;border-top:1px solid #ffffff2e}.tune b{display:block}.pips{display:inline-flex;gap:4px}.pips i{width:22px;height:6px;background:#ffffff33}.pips .on{background:var(--sea)}
 .buy{background:#53d8c9;color:#10212a;padding:0 14px}.buy:disabled{background:#3a1a48;color:var(--dim);cursor:default}
-#garage footer{display:grid;grid-template-columns:1fr 1fr;gap:8px}#done,#inside{background:#3a1a48}#inside{grid-column:1/-1}#drive{background:var(--coral);color:#260a1c}#toGarage{background:#1c0a25;font:italic 800 28px/1 "Saira Condensed",sans-serif;padding:14px 30px}
+#garage footer{display:grid;grid-template-columns:1fr 1fr;gap:8px}#done,#inside{background:#3a1a48}#inside{grid-column:1/-1}#drive{background:var(--coral);color:#260a1c}#toGarage,#toHub{background:#1c0a25;font:italic 800 28px/1 "Saira Condensed",sans-serif;padding:14px 30px}
 @media(max-aspect-ratio:1/1){#garage aside{top:auto;width:100%;height:48%;padding:12px 16px;gap:8px}#garage h2{font-size:26px}#tabs{display:flex;overflow:auto}#tabs button{flex:none}}
+#hub{position:fixed;inset:0;pointer-events:none}#hub button{pointer-events:auto}#hubCash,#shopCash{font:700 26px/1 "Saira Condensed",sans-serif;color:var(--sea);font-variant-numeric:tabular-nums}
+#hubTop{position:absolute;left:20px;top:16px;display:flex;gap:16px;align-items:center;text-shadow:0 1px 5px #0009}#hubLeave,#emotes button{background:#1c0a25c9;padding:0 16px}
+#hubHelp{position:absolute;left:20px;bottom:18px;font-size:14px;text-shadow:0 1px 4px #000c;max-width:46ch}#emotes{position:absolute;right:20px;bottom:18px;display:flex;gap:8px}
+#prompt{position:absolute;left:50%;bottom:92px;transform:translateX(-50%);background:var(--ink);color:var(--deep);padding:10px 20px;display:flex;gap:12px;align-items:center;max-width:calc(100% - 32px)}#prompt b{font:700 20px/1 "Saira Condensed",sans-serif;background:var(--deep);color:var(--ink);padding:5px 9px;border-radius:3px}
+#shopPanel{position:absolute;right:0;top:0;bottom:0;width:min(400px,40vw);background:#1c0a25f2;pointer-events:auto;display:flex;flex-direction:column;padding:18px 20px;gap:12px}
+#shopPanel header{display:flex;justify-content:space-between;align-items:baseline;gap:12px}#shopPanel h2{margin:0;font-size:32px;font-style:italic;font-weight:800}
+#shopTabs{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}#shopTabs button{background:#3a1a48;padding:0 10px}#shopTabs [aria-pressed=true]{background:var(--ink);color:var(--deep)}
+#shopOpts{flex:1;overflow:auto;display:grid;gap:12px;align-content:start;padding:3px}#shopOpts h3{font:700 20px/1.1 "Saira Condensed",sans-serif;margin:8px 0 0}#shopClose{background:#3a1a48}
+.item{display:flex;gap:8px}.item .try{flex:1}.item .buy{min-width:84px;background:#53d8c9;text-align:center}.item .buy:disabled{background:#2a1236}.big{background:var(--coral);color:#260a1c;font:italic 800 26px/1 "Saira Condensed",sans-serif;padding:14px;position:sticky;bottom:0}
+.tree{display:flex;gap:14px;justify-content:center;padding:14px 0}.tree i{width:54px;height:54px;border-radius:50%;background:#3a1a48}.tree .amber{background:#ffb42e}.tree .green{background:#3ddc6e}.tree .red{background:#ff4d4d}
+.meter{position:relative;height:34px;background:#3a1a48;margin:10px 0}.meter i{position:absolute;top:0;bottom:0}.band{background:var(--sea)}.needle{width:5px;margin-left:-2px;background:var(--ink)}.result{min-height:1.5em;font-weight:600}
+@media(max-aspect-ratio:1/1){#shopPanel{top:auto;width:100%;height:50%;padding:12px 16px;gap:8px}#shopPanel h2{font-size:26px}#shopTabs{display:flex;overflow:auto}#shopTabs button{flex:none}#hubHelp{bottom:74px}#prompt{bottom:150px}#emotes{left:16px;right:16px}#emotes button{flex:1;padding:0 6px}}
 [hidden]{display:none!important}
 @media(pointer:coarse){#touch.on{display:flex}#map2{bottom:170px;width:110px;height:110px}#dash{bottom:160px;width:200px;height:156px}}
 </style></head><body>
@@ -69,6 +81,12 @@ li b{color:var(--sea);font-weight:600}
 <button id="back">Menu</button>
 <div id="touch"><div><button data-k="ArrowLeft">Left</button><button data-k="ArrowRight">Right</button></div><div style="justify-content:flex-end"><button data-k="ShiftLeft">Nitrous</button><button data-k="Space">Drift</button><button data-k="ArrowDown">Brake</button><button data-k="ArrowUp">Gas</button></div></div>
 <section id="garage" aria-label="Garage" hidden><aside><header><h2>Garage</h2><span id="cash"></span></header><div id="tabs"></div><div id="opts"></div><footer><button id="inside" type="button" aria-pressed="false">Look inside</button><button id="done" type="button">Back to menu</button><button id="drive" type="button">Drive</button></footer></aside></section>
+<section id="hub" aria-label="Tidewater Row" hidden>
+<div id="hubTop"><button id="hubLeave" type="button">Menu</button><span id="hubCash"></span></div>
+<button id="prompt" type="button" hidden><b>E</b><span id="promptT"></span></button>
+<p id="hubHelp">Walk with W A S D or the left side of the screen. Shift runs, drag looks around, E uses a shop.</p>
+<div id="emotes" role="group" aria-label="Gestures"><button data-a="2" type="button">Wave</button><button data-a="3" type="button">Dance</button><button data-a="7" type="button">Cheer</button></div>
+<aside id="shopPanel" hidden><header><h2 id="shopName"></h2><span id="shopCash"></span></header><div id="shopTabs"></div><div id="shopOpts"></div><button id="shopClose" type="button">Done</button></aside></section>
 <div id="menu"><div>
 <h1>Neon Redline</h1>
 <p>Browser preview of the game being built for Unreal Engine 5. The handling, opponents, police, maps and car shapes run from the same C++ code; Unreal adds its own lighting, materials and collisions.</p>
@@ -76,7 +94,7 @@ li b{color:var(--sea);font-weight:600}
 <form id="setup" hidden>
 <h2>Map</h2><div class="maps" id="maps"></div>
 <h2>Event</h2><div class="modes" id="modes"></div>
-<div class="row"><button id="go" type="submit">Drive</button><button id="toGarage" type="button">Garage</button>
+<div class="row"><button id="go" type="submit">Drive</button><button id="toHub" type="button">Hub</button><button id="toGarage" type="button">Garage</button>
 <label>Laps <select id="laps"><option>1</option><option selected>2</option><option>3</option><option>5</option></select></label>
 <label>Rivals <select id="diff"><option value=".25">Relaxed</option><option value=".6" selected>Quick</option><option value="1">Ruthless</option></select></label>
 <label><input type="checkbox" id="arcade" checked>Arcade handling</label><label><input type="checkbox" id="wet">Rain-soaked</label><label><input type="checkbox" id="manual">Manual gears</label></div>

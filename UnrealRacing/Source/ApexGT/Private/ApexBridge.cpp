@@ -81,6 +81,15 @@ namespace
 		{TEXT("M_Paint"), TEXT("E0341F"), 0.28f, 0.45f, nullptr, 0},       // Sash
 		{TEXT("M_Surface"), TEXT("4A4D55"), 0.70f, 0.00f, nullptr, 0},     // Trim
 		{TEXT("M_Surface"), TEXT("202428"), 0.40f, 0.00f, TEXT("DCEBFF"), 6},  // Dial
+		{TEXT("M_Surface"), TEXT("BE8A62"), 0.48f, 0.00f, nullptr, 0},     // Skin
+		{TEXT("M_Surface"), TEXT("9A5A48"), 0.40f, 0.00f, nullptr, 0},     // Lip
+		{TEXT("M_Surface"), TEXT("2E1F16"), 0.55f, 0.00f, nullptr, 0},     // Hair
+		{TEXT("M_Surface"), TEXT("E6E4DE"), 0.88f, 0.00f, nullptr, 0},     // Top
+		{TEXT("M_Surface"), TEXT("25272B"), 0.88f, 0.00f, nullptr, 0},     // TopTrim
+		{TEXT("M_Surface"), TEXT("2F4566"), 0.90f, 0.00f, nullptr, 0},     // Bottoms
+		{TEXT("M_Surface"), TEXT("E6E4DE"), 0.65f, 0.00f, nullptr, 0},     // Shoe
+		{TEXT("M_Surface"), TEXT("E9E6DF"), 0.75f, 0.00f, nullptr, 0},     // Sole
+		{TEXT("M_Surface"), TEXT("B3261E"), 0.85f, 0.00f, nullptr, 0},     // Hat
 	};
 	static_assert(UE_ARRAY_COUNT(Looks) == apex::kMatCount, "Every apex::Mat needs a look");
 

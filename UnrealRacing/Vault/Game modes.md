@@ -5,4 +5,4 @@
 - **Drift attack**: two minutes. Chains multiply, a crash loses the chain.
 - **Time trial**: you against your best lap.
 
-Events pay cash. Cash buys three levels each of engine, tyres, nitrous, brakes and weight. Rules live in `ApexStreet.h` and `ApexGame.h`.
+Events pay cash. Cash buys three levels each of engine, tyres, nitrous, brakes and weight, and clothes and drinks in the [[Hub]]. Rules live in `ApexStreet.h` and `ApexGame.h`.

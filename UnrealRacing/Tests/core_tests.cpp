@@ -4,10 +4,12 @@
 #include "../Source/ApexGT/Core/ApexSynth.h"
 #include "../Source/ApexGT/Core/ApexMesh.h"
 #include "../Source/ApexGT/Core/ApexShowroom.h"
+#include "../Source/ApexGT/Core/ApexHub.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <set>
 using namespace apex;
 
 static int failures = 0;
@@ -451,6 +453,7 @@ static void synthTests()
 }
 
 #include "mesh_tests.inl"
+#include "hub_tests.inl"
 
 // Usage: core_tests            everything
 //        core_tests core       car, rules, street systems, audio
@@ -458,6 +461,7 @@ static void synthTests()
 int main(int argc, char** argv)
 {
 	const bool all = argc < 2;
+	if (all || !strcmp(argv[1], "hub")) hubTests();
 	if (all || !strcmp(argv[1], "core"))
 	{
 		const Track t = Track::apexRidge();

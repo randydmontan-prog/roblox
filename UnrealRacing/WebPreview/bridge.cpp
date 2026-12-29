@@ -2,6 +2,7 @@
 #include "../Source/ApexGT/Core/ApexGame.h"
 #include "../Source/ApexGT/Core/ApexMesh.h"
 #include "../Source/ApexGT/Core/ApexShowroom.h"
+#include "../Source/ApexGT/Core/ApexHub.h"
 #include "../Source/ApexGT/Core/ApexSynth.h"
 #include <emscripten/emscripten.h>
 using namespace apex;
@@ -9,6 +10,7 @@ using namespace apex;
 static Session g;
 static CarLook look;
 static Garage garage = [] { Garage q; q.cash = 2000; return q; }();
+static Wardrobe closet; static Outfit trial; static Hub hub; // trial: what is being tried on, worn or not
 static std::vector<Mesh> meshes;
 static std::vector<float> buf, hud, xf, audio;
 static CarSynth synth(48000);
@@ -47,11 +49,74 @@ EMSCRIPTEN_KEEPALIVE double carFit(int i, int k)
 	const double v[] = {p.wheelbase, p.cgToFront(), -p.cgToRear(), h.x, h.z, h.y, Cabin::kRake, e.x, e.z, e.y, double(m.trim), double(m.dial), CarMesh::shape(i).nose, CarMesh::shape(i).tail};
 	return v[k];
 }
-/** One car part: 0 body(model), 1 wing(model, kind), 2 kit(model, kind), 3 wheel(style, left), 4 caliper(-, left), 5 garage, 6 steering wheel(model). */
+// ---- The hub: outfits, shops, walking and mini-games ----
+
+EMSCRIPTEN_KEEPALIVE int wearCount() { return Outfit::OptionCount; }
+EMSCRIPTEN_KEEPALIVE int wearChoices(int o) { return Outfit::choices(o); }
+EMSCRIPTEN_KEEPALIVE const char* wearName(int o) { return Outfit::optionName(o); }
+EMSCRIPTEN_KEEPALIVE const char* wearChoice(int o, int c) { return Outfit::choiceName(o, c); }
+EMSCRIPTEN_KEEPALIVE int wearSwatch(int o, int c) { return Outfit::swatch(o, c); }
+EMSCRIPTEN_KEEPALIVE int wearPrice(int o, int c) { return Wardrobe::price(o, c); }
+EMSCRIPTEN_KEEPALIVE int wearOwned(int o, int c) { return closet.owns(o, c); }
+EMSCRIPTEN_KEEPALIVE int getWorn(int o) { return closet.worn[o]; }
+EMSCRIPTEN_KEEPALIVE int getTrial(int o) { return trial[o]; }
+/** Try something on. It is kept only if owned. */
+EMSCRIPTEN_KEEPALIVE int tryOn(int o, int c) { trial.set(o, c); return closet.wear(o, trial[o]); }
+EMSCRIPTEN_KEEPALIVE void undress() { trial = closet.worn; }
+EMSCRIPTEN_KEEPALIVE int buyWear(int o, int c) { const int ok = closet.buy(o, c, garage.cash); if (ok) trial.set(o, c); return ok; }
+EMSCRIPTEN_KEEPALIVE int ownedMask(int o) { return int(closet.owned[o]); }
+EMSCRIPTEN_KEEPALIVE void setOwnedMask(int o, int bits) { closet.owned[o] = uint32_t(bits); }
+EMSCRIPTEN_KEEPALIVE int getBoost() { return closet.boost; }
+EMSCRIPTEN_KEEPALIVE void setBoost(int b) { closet.boost = b < 0 ? 0 : b > 25 ? 25 : b; }
+EMSCRIPTEN_KEEPALIVE int payout(int reward) { return closet.payout(reward); }
+/** Colour of a material on: -1 the player, 0.. people, 100.. strollers. -1 means keep the material's own. */
+EMSCRIPTEN_KEEPALIVE int wearColour(int who, int m) { return (who < 0 ? trial : who < 100 ? Hub::people()[size_t(who)].look : Hub::walker(who - 100)).colour(Mat(m)); }
+EMSCRIPTEN_KEEPALIVE int peopleCount() { return int(Hub::people().size()); }
+EMSCRIPTEN_KEEPALIVE int walkerCount() { return Hub::kWalkers; }
+EMSCRIPTEN_KEEPALIVE double person(int i, int k) { const Hub::Person& p = Hub::people()[size_t(i)]; return k == 0 ? p.x : k == 1 ? p.y : p.yaw; }
+EMSCRIPTEN_KEEPALIVE const char* spotName(int s) { return Hub::place(s).name; }
+EMSCRIPTEN_KEEPALIVE const char* spotAction(int s) { return Hub::place(s).action; }
+EMSCRIPTEN_KEEPALIVE int drinkCount() { return Hub::kDrinks; }
+EMSCRIPTEN_KEEPALIVE const char* drinkText(int i, int note) { return note ? Hub::drink(i).note : Hub::drink(i).name; }
+EMSCRIPTEN_KEEPALIVE int drinkInfo(int i, int k) { return k ? Hub::drink(i).boost : Hub::drink(i).price; }
+EMSCRIPTEN_KEEPALIVE int orderDrink(int i) { return Hub::order(i, closet, garage.cash); }
+/** Lamps: x up right colour power, five numbers each, after a count. */
+EMSCRIPTEN_KEEPALIVE float* hubLights() { buf.assign(1, float(Hub::lights().size())); for (const auto& l : Hub::lights()) for (double f : {l.at.x, l.at.z, l.at.y, double(l.colour), l.power}) buf.push_back(float(f)); return buf.data(); }
+EMSCRIPTEN_KEEPALIVE void hubTick(double dt, double ahead, double right, int run) { hub.update(dt, ahead, right, run != 0, garage.cash); }
+EMSCRIPTEN_KEEPALIVE void hubUse(int s) { hub.use(s); }
+EMSCRIPTEN_KEEPALIVE void hubLeave() { hub.leave(); }
+EMSCRIPTEN_KEEPALIVE void hubPlace(double x, double y, double yaw) { hub.x = x; hub.y = y; hub.yaw = hub.camYaw = yaw; }
+EMSCRIPTEN_KEEPALIVE void hubEmote(int a) { hub.emote(a); }
+EMSCRIPTEN_KEEPALIVE void hubLook(double yaw, double pitch) { hub.look(yaw, pitch); }
+EMSCRIPTEN_KEEPALIVE void hubZoom(double z) { hub.zoom = clampd(hub.zoom * z, .35, 1.25); hub.camDistance = clampd(hub.camDistance * z, 2.0, 6.0); }
+/** The one button of a mini-game: pay and start, or react / throw. */
+EMSCRIPTEN_KEEPALIVE int hubAct()
+{
+	if (hub.busy == Hub::Arcade) { if (hub.lights3.state == ReactionGame::Staging || hub.lights3.state == ReactionGame::Go) { hub.lights3.press(garage.cash); return 1; } return hub.lights3.start(garage.cash, hub.dice.next01()); }
+	if (hub.busy == Hub::Court) { if (hub.hoop.state == HoopGame::Aim) { hub.hoop.release(); return 1; } return hub.hoop.start(garage.cash); }
+	return 0;
+}
+/** near, busy, player x, up, right, yaw, eye xyz, target xyz, fov, ball xyz, then 16.. reaction (state, ambers, time, prize, foul), 21.. hoop (state, shot, made, prize, needle, band, scored, ideal). */
+EMSCRIPTEN_KEEPALIVE float* hubState(double dt)
+{
+	const Hub::View v = hub.view(dt); const Vec3 b = hub.ball(); const ReactionGame& r = hub.lights3; const HoopGame& h = hub.hoop; buf.clear();
+	for (double f : {double(hub.busy < 0 ? hub.near() : -1), double(hub.busy), hub.x, 0.0, hub.y, hub.yaw, v.at.x, v.at.z, v.at.y, v.target.x, v.target.z, v.target.y, v.fov, b.x, b.z, b.y,
+		double(r.state), double(r.ambers()), r.time, double(r.prize), double(r.foul), double(h.state), double(h.shot), double(h.made), double(h.prize), h.state == HoopGame::Fly ? h.power : h.needle(), h.band(), double(h.scored), HoopGame::kIdeal}) buf.push_back(float(f));
+	return buf.data();
+}
+/** Part transforms, position and quaternion, already placed in the hub. -1 the player, 0.. a stroller. */
+EMSCRIPTEN_KEEPALIVE float* hubPose(int who)
+{
+	const Vec3 w = who < 0 ? Vec3(hub.x, hub.y, hub.yaw) : hub.walkerAt(who); const Quat turn = Quat::axisAngle({0, 0, 1}, w.z); buf.clear();
+	for (const Joint& j : Avatar::pose(who < 0 ? trial : Hub::walker(who), who < 0 ? hub.motion() : hub.walkerMotion(who))) { const Vec3 p = Vec3(w.x, w.y, 0) + turn.rotate(j.at); const Quat q = turn * j.turn; for (double f : {p.x, p.z, p.y, -q.x, -q.z, -q.y, q.w}) buf.push_back(float(f)); }
+	return buf.data();
+}
+/** One car part: 0 body(model), 1 wing(model, kind), 2 kit(model, kind), 3 wheel(style, left), 4 caliper(-, left), 5 garage, 6 steering wheel(model),
+    7 player part(part), 8 person(index), 9 stroller part(index, part), 10 hub, 11 basketball. */
 EMSCRIPTEN_KEEPALIVE int buildPart(int what, int a, int b)
 {
 	const VehicleParams p; meshes.clear();
-	meshes.push_back(what == 0 ? CarMesh::body(p, a) : what == 1 ? CarMesh::wing(p, a, b) : what == 2 ? CarMesh::kit(p, a, b) : what == 3 ? CarMesh::wheel(p, b != 0, a) : what == 4 ? CarMesh::caliper(b != 0) : what == 6 ? CarMesh::steering(a) : Showroom::room());
+	meshes.push_back(what == 0 ? CarMesh::body(p, a) : what == 1 ? CarMesh::wing(p, a, b) : what == 2 ? CarMesh::kit(p, a, b) : what == 3 ? CarMesh::wheel(p, b != 0, a) : what == 4 ? CarMesh::caliper(b != 0) : what == 6 ? CarMesh::steering(a) : what == 7 ? Avatar::part(trial, a) : what == 8 ? Hub::standing(a) : what == 9 ? Avatar::part(Hub::walker(a), b) : what == 10 ? Hub::place() : what == 11 ? Hub::ballMesh() : Showroom::room());
 	return 1;
 }
 /** The circuit. Returns the number of chunks. */

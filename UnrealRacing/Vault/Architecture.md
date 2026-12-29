@@ -11,6 +11,9 @@
 | `ApexStreet.h` | Police, drift score |
 | `ApexGarage.h` | Cars on sale, customisation options, upgrades |
 | `ApexShowroom.h` | The garage room |
+| `ApexCabin.h` | Car interiors |
+| `ApexAvatar.h` | People: outfits, clothes shop rules, body parts, poses |
+| `ApexHub.h` | Tidewater Row: the place, walking, mini-games |
 | `ApexGame.h` | One whole event (`Session`) |
 | `ApexMesh.h` | All geometry |
 | `ApexSynth.h` | Engine, tyre, wind and siren sound |
@@ -20,6 +23,7 @@
 | `ApexGameMode` | Input, menus, session, saving |
 | `ApexCar` | Rigid body, visuals, cameras |
 | `ApexWorld` | Circuit, sky, lamps, smoke, skid marks, baking |
+| `ApexHubScene` | The hub, everyone in it, and its camera |
 | `ApexHUD` | On-screen display |
 | `ApexEngineAudio` | Plays the synth |
 | `ApexBridge` | Metres to centimetres, meshes, materials |
